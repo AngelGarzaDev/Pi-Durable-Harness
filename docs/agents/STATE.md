@@ -1,5 +1,13 @@
 # STATE
 
+## agent_c (2026-12-23) — SCROLL-UP-FIX in flight (owner bug: unable to scroll up to older messages)
+
+- Current task: branch agent/c-scroll-up-fix off origin/main 5fb3993; PLAN claim added. Next: three parallel read-only researchers (client follow/render path; CSS/layout/overlays + recent WA-POLISH/LIVE-STREAM diffs; server chat.earlier paging + patch store), lead verifies cited lines, then build the fix per the SCROLL-UP-FIX card.
+- In flight: researcher x3 (background) — client scroll path / CSS + recent diffs / server paging. Outcomes recorded in NOTES on return.
+- How to run/test: targeted `node --import tsx --test tests/scroll-follow.test.ts tests/incremental-render.test.ts tests/view-patch-store.test.ts tests/messages-ui.test.ts tests/phone-ui.test.ts tests/css-tokens.test.ts` (+ live-view if touching live); full `npm test` vs 22 container baseline; typecheck CI-authoritative (local tsgo /proc panic).
+- Known failures: none new. Lead ruled out so far: `oldestEntryId()` returns the original entry id, so the `chat.earlier` safe-integer validation is satisfiable (public/view-patch.js `oldestEntryId`, src/ws/validate.ts:25).
+- Needs the user: nothing. (Prod 8787/8790 untouched; merges deploy nothing.)
+
 ## agent_b (2026-12-23) — ALIGN-FIX pack landed (docs only, checked at main fdc4da0 #613)
 
 - Done: owner paste pack landed exactly as pasted after verifying at origin/main fdc4da0 that `docs/agents/cards/ALIGN-FIX.md` did not exist: new `cards/ALIGN-FIX.md` verbatim (items 1-3: live block missing `.kind-body` wrapper so streaming text lands in the 36px icon column, Work cards outside the icon column, short chats stretched — Depends: nothing), PLAN unchecked ALIGN-FIX line added after the ticked LIVE-STREAM line, workflow-drift lesson recorded in NOTES. No code changes; implementation claimed later (plan order: item 1 first, shared row helper preferred).
