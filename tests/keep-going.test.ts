@@ -10,6 +10,7 @@ import {
 	countContinues,
 	decideKeepGoing,
 	endsWithDone,
+	stopLabel,
 } from "../src/agent/keep-going.ts";
 
 test("DONE must be the last non-empty line, alone as a word", () => {
@@ -76,6 +77,66 @@ test("the prompt tells the model to put DONE alone on the last line", () => {
 	assert.match(KEEP_GOING_PROMPT, /last line containing only DONE/);
 	assert.match(KEEP_GOING_PROMPT, /nothing after it/);
 	assert.match(KEEP_GOING_PROMPT, /do not write DONE/);
+});
+
+test("an answer ending in a question to the user stops awaiting instead of prodding", () => {
+	assert.deepEqual(decideKeepGoing({ answer: "What is the bug doing?", continuesSoFar: 0, maxContinues: 5 }), { stop: "awaiting" });
+	assert.deepEqual(decideKeepGoing({ answer: "Step done.\nWhat should I do next?", continuesSoFar: 0, maxContinues: 5 }), { stop: "awaiting" });
+});
+
+test("an answer asking the user to decide or provide something stops awaiting", () => {
+	assert.deepEqual(decideKeepGoing({ answer: "I need your input on the scope before I continue.", continuesSoFar: 0, maxContinues: 5 }), { stop: "awaiting" });
+	assert.deepEqual(decideKeepGoing({ answer: "Please tell me which option you prefer.", continuesSoFar: 0, maxContinues: 5 }), { stop: "awaiting" });
+});
+
+test("awaiting wins at the cap, but DONE still wins over a question", () => {
+	assert.deepEqual(decideKeepGoing({ answer: "What next?", continuesSoFar: 5, maxContinues: 5 }), { stop: "awaiting" });
+	assert.deepEqual(decideKeepGoing({ answer: "Ready?\nDONE", continuesSoFar: 0, maxContinues: 5 }), { stop: "done" });
+});
+
+test("a mid-answer question whose last line is a progress statement still continues", () => {
+	assert.deepEqual(decideKeepGoing({ answer: "Should I use the cache?\nStep 1 done, continuing to step 2.", continuesSoFar: 0, maxContinues: 5 }), { continue: KEEP_GOING_TEXT });
+});
+
+test("the awaiting stop has its own label", () => {
+	assert.equal(stopLabel("awaiting"), "Stopped: waiting for your reply.");
+});
+
+test("markdown- or quote-dressed trailing questions still stop awaiting", () => {
+	for (const answer of ["**What is the bug doing?**", "`What is the bug doing?`", "\"What is the bug doing?\"", "(What is the bug doing?)"]) {
+		assert.deepEqual(decideKeepGoing({ answer, continuesSoFar: 0, maxContinues: 5 }), { stop: "awaiting" }, answer);
+	}
+});
+
+test("each awaiting phrase alternative on the last line stops awaiting", () => {
+	const phrases = [
+		"I need you to confirm the scope.",
+		"I need your approval to proceed.",
+		"I need your decision on this.",
+		"I need your answer before continuing.",
+		"I need your reply to unblock this.",
+		"Waiting for your go-ahead.",
+		"Awaiting your instructions.",
+		"Please confirm the scope.",
+		"Please choose one of these options.",
+		"Please provide the missing file.",
+		"Let me know what you decide.",
+		"Let me know which option you pick.",
+		"Which one should I use?",
+		"Which option do you prefer below?",
+		"Which way should this go?",
+		"Which approach do you want?",
+		"Do you want the short version?",
+		"Would you like a summary first?",
+		"Should I deploy this now?",
+	];
+	for (const answer of phrases) {
+		assert.deepEqual(decideKeepGoing({ answer, continuesSoFar: 0, maxContinues: 5 }), { stop: "awaiting" }, answer);
+	}
+});
+
+test("accepted false positive: a progress last line carrying a trigger phrase stops awaiting (visible stop note, no prod loop)", () => {
+	assert.deepEqual(decideKeepGoing({ answer: "Step 2 done; deciding which one to deploy next.", continuesSoFar: 0, maxContinues: 5 }), { stop: "awaiting" });
 });
 
 test("countContinues counts marked messages since the latest real request", () => {

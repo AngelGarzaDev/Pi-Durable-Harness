@@ -75,7 +75,7 @@ export async function collectUserTextsNewestFirst(
 	return texts;
 }
 
-type StopInput = { reason: "done" | "cap" | "empty" };
+type StopInput = { reason: "done" | "cap" | "empty" | "awaiting" };
 type StopState = { phase: "note" };
 
 // Writes the stop reason into the transcript. Completes without a continue, so the run ends.
