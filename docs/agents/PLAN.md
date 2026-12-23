@@ -272,6 +272,8 @@ Found 2026-12-22 by the independent reviewer of `agent/b-subagent-collapse` (fin
 
 - [ ] LIVE-STREAM live partial forwarding through the view protocol (LS-1 projection, LS-2 protocol and patch deltas, LS-3 browser live block, LS-4 limits) — Depends: nothing — cards/LIVE-STREAM.md
 
+- [~] agent_c agent/c-live-stream-ls1 LS-1 live partial projection + full-view live field (first slice; faux recording test decides LS-2 rules) — Depends: nothing — cards/LIVE-STREAM.md
+
 ## (owner) Readable main work area: tell every kind of line apart [x] agent_b PR #592 merged 7be63f97ee59fa7f6f780d7c966da7fe9d21142e pinned 97a1f47a9144953a57b4bc234e2c6f7e5e6358cc
 
 Owner 2026-12-22: full freedom on the design; mockup is the owner's Design canvas. Cards in cards/WORKAREA.md. WA-1 first (shared kind tags and tokens); WA-2 to WA-6 can then run in parallel, each owning its own region; WA-7 after WA-1 and WA-2. Hot file `public/app.js`: WA-1 owns `items()` and the box builder; WA-3 owns only the assistant branches; WA-4 only renderRun/renderToolRow; WA-5 only the pill branch; WA-6 only renderPushes/renderQuestions/renderQueued; WA-2 and WA-7 only add blocks/hooks in `render()`. Rebase often.

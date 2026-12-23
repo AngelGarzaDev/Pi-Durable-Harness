@@ -142,6 +142,14 @@
 - Known failures: 22 container-baseline fails only; local typecheck public-loose capture.js discrepancy pre-existing on main.
 - Needs the user: (1) redeploy the runner image from `main` for BASH-FETCH to take effect (agents never deploy). (2) Voice device QA for L1/B1 (umbrella gate, owners' speakers). Production 8787/8790 untouched; merging deploys nothing.
 
+## agent_c (2026-12-23) — LIVE-STREAM LS-1 in flight on agent/c-live-stream-ls1 (off origin/main 8876540, PR #610 merged)
+- Current task: LS-1 first slice of cards/LIVE-STREAM.md per researcher scoping (recorded in NOTES 2026-12-23): new src/agent/live-partial.ts livePartial(docs) projection (null without pi.live.run/generation.message; composite key run.taskId:attempt with timestamp fallback; text/thinking blocks only, toolCall excluded, redacted normalised, 64KB tail cap with leading ellipsis); optional ViewMessage.live in shared/protocol.ts always sent by buildViewPayload on full views (null when idle); no client rendering, no patch deltas (LS-2), voice protocol untouched (no rule-3b).
+- Next step: implement + tests (live-partial units, faux recording test writing observed block types/key stability into NOTES, fanout-seam full-view assert, protocol export pin flip); targeted view-patch/voice suites, independent reviewer, PR/pinned CI/merge.
+- In flight: no delegates running (scoping researcher returned; independent reviewer to be delegated before merge).
+- How to run/test: node --import tsx --test tests/live-partial.test.ts tests/view-patch-wiring.test.ts tests/view-patch.test.ts tests/protocol.test.ts tests/voice-speaker.test.ts leader permitting; full vs 22 known container fails; typecheck CI-authoritative (on-disk pi-durable 1.9.1 vs lockfile 1.10.0 — structural typing in live-partial to stay version-robust).
+- Known failures: none new expected.
+- Needs the user: nothing for LS-1. Carried: LS-2..4 follow after faux evidence; U1 slot/waiver; formatter decision; host prompt templates. Prod untouched.
+
 ## agent_c (2026-12-23) — BC-P2a CLOSED (PR #607 merged 480ce47c130f2c1ef35baedc1a0ec6c551c9c376, pinned head bad25e802652b9c797d76d4d09259c677824746a, CI green); this record PR closes STATE/card
 - Done: rich acp_status ranges enumeration in src/extensions/billion-context/tools.ts (candidateRuns from analyzeUnfolded pendingT1 definition; StatusSummary.foldRanges computed in buildSuggestion with summaryMass derived from it; acp_status capped lists + description clause). Tests: bc-tier-nudge BC-P2a units (folded/protected/sub-threshold/single-entry/tie-break/trim), bc-tools description+faux output pins.
 - Reviews and gates: independent reviewer APPROVE-WITH-NOTES (first report garbled in transit, re-briefed clean — NOTES); dedupe + extra pins applied from its notes. Targeted 27/27, all bc-* 134/134, full 2345/2287/22-fail baseline. PR #607 merged at pinned head, verified ancestor of origin/main.
