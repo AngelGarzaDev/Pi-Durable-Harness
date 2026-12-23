@@ -1,7 +1,7 @@
 // Fork per-chat settings (PLAN fork-per-chat-settings F2, bug
 // docs/bugs/fork-drops-per-chat-settings.md): a fork is a branch of the same chat, so it
 // inherits every per-chat configuration row (reviews/thinking/keepGoing/billionContext/
-// delegates + codemodeNarrowed marker), copied raw so a parent with no row writes no row
+// delegates), copied raw so a parent with no row writes no row
 // on the fork and no object is aliased. explicitStops (transient parent-run marker) is
 // deliberately not copied. Store-level pins use the chat-state.test.ts makeStore fixture;
 // the handler pin uses fake ctx/socket over a real temp backend (ws-handler-replies pattern).
@@ -19,7 +19,6 @@ import { KeepGoingSettings } from "../src/agent/keep-going-hook.ts";
 import { BillionContextSettings } from "../src/extensions/billion-context/settings.ts";
 import { DelegateSettings } from "../src/extensions/delegate/settings.ts";
 import { ExplicitStopSettings } from "../src/chats/explicit-stop.ts";
-import { CodemodeNarrowedSettings } from "../src/chats/codemode-narrowed.ts";
 import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chats/chat-state-shared.ts";
 import type { ChatStateBackend } from "../src/chats/chat-state-db.ts";
 import { handleFork } from "../src/ws/handlers-chat.ts";
@@ -34,12 +33,11 @@ function makeStore(dir: string) {
 	const billionContext = new BillionContextSettings(dir, backend);
 	const delegates = new DelegateSettings(dir, backend);
 	const explicitStops = new ExplicitStopSettings(dir, backend);
-	const codemodeNarrowed = new CodemodeNarrowedSettings(dir, backend);
-	const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, codemodeNarrowed, backend);
-	return { chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, codemodeNarrowed, backend, chatState };
+	const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, backend);
+	return { chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, backend, chatState };
 }
 
-const COPIED_KINDS = ["reviews", "thinking", "keepGoing", "billionContext", "delegates", "codemodeNarrowed"] as const;
+const COPIED_KINDS = ["reviews", "thinking", "keepGoing", "billionContext", "delegates"] as const;
 
 function seedParent(s: ReturnType<typeof makeStore>, id: number): void {
 	s.reviews.update(id, { on: true, reviewerModel: "claude-haiku-5-5", reviewerProvider: "anthropic" });
@@ -48,7 +46,6 @@ function seedParent(s: ReturnType<typeof makeStore>, id: number): void {
 	s.billionContext.update(id, false);
 	s.billionContext.updateProtection(id, { protectedTools: ["browser"], turnAligned: true, compressKeepRecent: 5 });
 	s.delegates.update(id, false);
-	s.codemodeNarrowed.set(id);
 	s.explicitStops.set(String(id));
 }
 
@@ -67,7 +64,6 @@ test("fork copy: every per-chat config row lands on the fork raw-equal to the pa
 		assert.deepEqual(s.keepGoing.get(2), { on: true, maxContinues: 7 });
 		assert.deepEqual(s.billionContext.configFor(2), { on: false, protectedTools: ["browser"], compressKeepRecent: 5, turnAligned: true });
 		assert.equal(s.delegates.isOn(2), false);
-		assert.equal(s.codemodeNarrowed.isNarrowed(2), true);
 		// The transient parent-run stop marker is NOT a setting: it stays with the parent.
 		assert.equal(s.explicitStops.isStopped(1), true);
 		assert.equal(s.explicitStops.isStopped(2), false);
@@ -103,7 +99,6 @@ test("fork copy: a parent with no rows writes no rows on the fork (globals still
 			assert.equal(s.backend.loadKind(kind).has("4"), false, `no ${kind} row materialized for the fork`);
 		}
 		assert.equal(s.thinking.get(4), null, "unset thinking still means inherit");
-		assert.equal(s.codemodeNarrowed.isNarrowed(4), false);
 	} finally {
 		closeSharedChatStateBackend(dir);
 	}
@@ -118,7 +113,7 @@ test("fork copy: mixed presence copies only the kinds the parent actually has", 
 		s.chatState.copyForkSettings(5, 6);
 		assert.equal(s.backend.loadKind("thinking").get("6")?.level, "low");
 		assert.deepEqual(s.backend.loadKind("delegates").get("6"), { on: false });
-		for (const kind of ["reviews", "keepGoing", "billionContext", "codemodeNarrowed"] as const) {
+		for (const kind of ["reviews", "keepGoing", "billionContext"] as const) {
 			assert.equal(s.backend.loadKind(kind).has("6"), false, `no ${kind} row when the parent has none`);
 		}
 	} finally {
@@ -158,7 +153,7 @@ test("fork copy: a backend failure is fail-open (logged, never thrown — the fo
 	} as unknown as ChatStateBackend;
 	const dir = mkdtempSync(join(tmpdir(), "pdw-fork-broken-"));
 	const s = makeStore(dir);
-	const chatState = new ChatStateStore(s.chatModels, s.thinking, s.reviews, s.keepGoing, s.billionContext, s.delegates, s.explicitStops, s.codemodeNarrowed, broken);
+	const chatState = new ChatStateStore(s.chatModels, s.thinking, s.reviews, s.keepGoing, s.billionContext, s.delegates, s.explicitStops, broken);
 	const lines: string[] = [];
 	const original = console.error;
 	console.error = (...args: unknown[]) => lines.push(args.map((a) => (a instanceof Error ? a.message : String(a))).join(" "));
@@ -178,7 +173,7 @@ test("handleFork: the fork inherits parent per-chat settings before applyChat, b
 		seedParent(s, 7);
 		s.chatModels.update(7, { provider: "anthropic", modelId: "claude-haiku-5-5" });
 		const indexed: unknown[] = [];
-		const applied: { thinkingAtApply: string | null; narrowedAtApply: boolean }[] = [];
+		const applied: { thinkingAtApply: string | null }[] = [];
 		const sent: unknown[] = [];
 		const ctx = {
 			config: { dataDir: dir },
@@ -195,7 +190,7 @@ test("handleFork: the fork inherits parent per-chat settings before applyChat, b
 			folderOf: () => "work",
 			stampActivity: () => {},
 			applyChat: async () => {
-				applied.push({ thinkingAtApply: s.thinking.get(9), narrowedAtApply: s.codemodeNarrowed.isNarrowed(9) });
+				applied.push({ thinkingAtApply: s.thinking.get(9) });
 			},
 			openChat: async () => {},
 			chatList: async () => ({ type: "chats" }),
@@ -214,7 +209,7 @@ test("handleFork: the fork inherits parent per-chat settings before applyChat, b
 			assert.deepEqual(s.backend.loadKind(kind).get("9"), s.backend.loadKind(kind).get("7"), `${kind} copied by handleFork`);
 		}
 		assert.equal(s.backend.loadKind("explicitStops").has("9"), false, "explicit stop marker not copied");
-		assert.deepEqual(applied, [{ thinkingAtApply: "high", narrowedAtApply: true }], "copy is in place before applyChat(fork)");
+		assert.deepEqual(applied, [{ thinkingAtApply: "high" }], "copy is in place before applyChat(fork)");
 		assert.equal(sent.length, 1);
 	} finally {
 		closeSharedChatStateBackend(dir);

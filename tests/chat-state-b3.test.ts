@@ -10,7 +10,6 @@ import { ChatModelSettings } from "../src/chats/chat-model.ts";
 import { ThinkingSettings } from "../src/chats/thinking.ts";
 import { ReviewSettings } from "../src/agent/review.ts";
 import { ExplicitStopSettings } from "../src/chats/explicit-stop.ts";
-import { CodemodeNarrowedSettings } from "../src/chats/codemode-narrowed.ts";
 import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chats/chat-state-shared.ts";
 
 test("seeded settings.json values are read from the shared backend and survive garbage overwrites of settings.json", () => {
@@ -20,7 +19,6 @@ test("seeded settings.json values are read from the shared backend and survive g
 		thinking: { "1": { level: "high" } },
 		reviews: { "1": { on: true } },
 		explicitStops: { "1": true },
-		codemodeNarrowed: { "1": true },
 	}));
 	try {
 		const backend = sharedChatStateBackend(dir);
@@ -28,19 +26,16 @@ test("seeded settings.json values are read from the shared backend and survive g
 		const thinking = new ThinkingSettings(dir, backend);
 		const reviews = new ReviewSettings(dir, backend);
 		const explicitStops = new ExplicitStopSettings(dir, backend);
-		const narrowed = new CodemodeNarrowedSettings(dir, backend);
 		assert.deepEqual(chatModels.get(1), { provider: "anthropic", modelId: "claude-haiku-5-5" }, "chatModels seeded value");
 		assert.equal(thinking.get(1), "high", "thinking seeded value");
 		assert.equal(reviews.isOn(1), true, "reviews seeded value");
 		assert.equal(explicitStops.isStopped(1), true, "explicitStops seeded value");
-		assert.equal(narrowed.isNarrowed(1), true, "codemodeNarrowed seeded value");
 		// Overwrite settings.json with garbage bytes on disk: the sealed backend must not notice.
 		writeFileSync(join(dir, "settings.json"), Buffer.from([0xde, 0xad, 0xbe, 0xef, 0x00, 0xff]));
 		assert.deepEqual(chatModels.get(1), { provider: "anthropic", modelId: "claude-haiku-5-5" }, "chatModels still seeded after garbage settings.json");
 		assert.equal(thinking.get(1), "high", "thinking still seeded after garbage settings.json");
 		assert.equal(reviews.isOn(1), true, "reviews still seeded after garbage settings.json");
 		assert.equal(explicitStops.isStopped(1), true, "explicitStops still seeded after garbage settings.json");
-		assert.equal(narrowed.isNarrowed(1), true, "codemodeNarrowed still seeded after garbage settings.json");
 	} finally {
 		closeSharedChatStateBackend(dir);
 	}

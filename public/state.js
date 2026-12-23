@@ -138,7 +138,6 @@ export const wsVoice = /** @type {HTMLInputElement | null} */ (document.getEleme
 export const wsScope = /** @type {HTMLSelectElement | null} */ (document.getElementById("wsscope"));
 export const wsInternet = /** @type {HTMLInputElement | null} */ (document.getElementById("wsinternet"));
 export const wsPushAllow = /** @type {HTMLInputElement | null} */ (document.getElementById("wspushallow"));
-export const wsCodemode = /** @type {HTMLInputElement | null} */ (document.getElementById("wscodemode"));
 export const wsAgents = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("wsagents"));
 export const wsAgentsMsg = document.getElementById("wsagentsmsg");
 export const wsAgentsCount = document.getElementById("wsagentscount");

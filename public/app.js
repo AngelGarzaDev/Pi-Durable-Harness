@@ -66,7 +66,7 @@ import {
 	unlockTokenInput, unlockMsg, unlockChip, settingsNav, gatedSettingsSections, voiceKeys,
 	voiceForm, voiceLabel, voiceMsg, voiceNew, voiceKey, wsTitle,
 	wsModel, wsThinking, wsLimit, wsMaxTurns, wsMcp, wsCfgMsg,
-	wsVoice, wsScope, wsInternet, wsPushAllow, wsCodemode, wsAgents,
+	wsVoice, wsScope, wsInternet, wsPushAllow, wsAgents,
 	wsAgentsMsg, wsAgentsCount, wsDeleteMsg, wsDeleteHint, wsRenameMsg, wsRenameHint,
 	wsNewName, wsFooter, wsDiscard, thinkingSelect, instrText, instrMsg,
 	schedText, schedKind, schedMsg, schedList, localTz, gitRemoteForm,
@@ -3618,7 +3618,6 @@ function showWorkspace(msg) {
 	wsScope.value = msg.scope ?? cfg.scope ?? "folder";
 	wsInternet.checked = (msg.internet ?? cfg.internet) === true;
 	wsPushAllow.checked = cfg.pushWithoutAsking === true;
-	wsCodemode.checked = msg.codemode === true;
 	appState.wsMcpNames = msg.mcp.map((s) => s.name);
 	wsMcp.textContent = "";
 	if (appState.wsMcpNames.length === 0) wsMcp.textContent = "No MCP servers configured.";
@@ -3685,7 +3684,6 @@ document.getElementById("wscfgform").onsubmit = (e) => {
 		scope: wsScope.value,
 		internet: wsInternet.checked,
 		pushWithoutAsking: wsPushAllow.checked,
-		codemode: wsCodemode.checked,
 	};
 	formStatus(wsCfgMsg, "Saving…", "info");
 	void wsRequester.request({ type: "workspace.set-config", folder: appState.wsFolder, config }).catch(reportSaveError);

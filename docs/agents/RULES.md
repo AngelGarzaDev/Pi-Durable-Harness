@@ -52,7 +52,7 @@ Every rule still in force, mined from `docs/agents/NOTES.md` (WF-1, 2026-12-19, 
 - Live tests: `claude-haiku-5-5` only, context ≤ 100000; paid APIs allowed (2026-11-22 user m01192; `NOTES.md:L5`).
 - Model/live calls run on dev only; production gets read-only WS checks, no model call and no chat created (`NOTES.md:L158`, `NOTES.md:L217`). Inspect prod instances read-only only (`NOTES.md:L1879`, `NOTES.md:L1881`).
 - Parked tools (`ask_user`, git/github push, `delegate*`) stay `callers:[model]` model-direct only; scripts excluded (`NOTES.md:L1949`).
-- Codemode on by default everywhere (explicit per-folder `codemode:false` opts out), `models:false` adopted (`NOTES.md:L1949`, `NOTES.md:L1951`, `NOTES.md:L2295`).
+- Codemode everywhere with no setting (no-tools voice chats excepted), `models:false` adopted (`NOTES.md:L1949`, `NOTES.md:L1951`, `NOTES.md:L2295`).
 
 ## Merging
 

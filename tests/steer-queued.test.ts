@@ -812,7 +812,7 @@ test("server explicit-stop wiring: set-before-abort, clears only after a success
 	// F5-2 flip: pruneChatMapsFor moved to src/bootstrap.ts (ctx-parameterized export, last in file); slice targets bootstrap.ts.
 	const pruneStart = bootstrap.indexOf("function pruneChatMapsFor");
 	assert.ok(pruneStart >= 0, "pruneChatMapsFor exists");
-	// Pin flipped for PR1-4: pruneChatMapsFor now delegates to chatState.forget(chatIds), which prunes explicitStops + codemodeNarrowed inside ChatStateStore.
+	// Pin flipped for PR1-4: pruneChatMapsFor now delegates to chatState.forget(chatIds), which prunes explicitStops inside ChatStateStore.
 	assert.match(bootstrap.slice(pruneStart), /chatState\.forget\(chatIds\)/, "pruneChatMapsFor prunes the markers");
 });
 
