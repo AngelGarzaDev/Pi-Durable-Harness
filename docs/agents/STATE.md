@@ -142,13 +142,11 @@
 - Known failures: 22 container-baseline fails only; local typecheck public-loose capture.js discrepancy pre-existing on main.
 - Needs the user: (1) redeploy the runner image from `main` for BASH-FETCH to take effect (agents never deploy). (2) Voice device QA for L1/B1 (umbrella gate, owners' speakers). Production 8787/8790 untouched; merging deploys nothing.
 
-## agent_c (2026-12-23) — BC-P2a rich acp_status ranges in flight on agent/c-bc-p2-status-ranges (off origin/main a1082cf, PR #606 merged)
-- Current task: implement cards/BC-P2a.md (lead-verified researcher scoping; enumeration interpretation of PORT.md:67 recorded in the card). tools.ts only: analyzeUnfolded candidateRuns, StatusSummary foldRanges+candidateRuns, acp_status output lists capped at 8.
-- Next step: implement + tests (bc-tier-nudge units, bc-tools faux output + description pins), targeted/full gates, independent reviewer, PR/pinned CI/merge, closeout ticks BC-P2a subitem (BC-P2 umbrella stays open for the other subitems).
-- In flight: independent reviewer delegate on the full branch diff (agent/c-bc-p2-status-ranges @ c6a8f07). Implemented in tools.ts (candidateRuns in analyzeUnfolded/buildSuggestion, StatusSummary foldRanges+candidateRuns, acp_status capped lists + description clause); tests bc-tier-nudge (new BC-P2a units incl. protected-pair exclusion) + bc-tools (description pins + faux output asserts). Targeted bc-tier-nudge/bc-tools/bc-refs-note 27/27 and all bc-* 134/134 green locally.
-- How to run/test: node --import tsx --test tests/bc-tier-nudge.test.ts tests/bc-tools.test.ts tests/bc-refs-note.test.ts; full npm test vs 22 known container fails; typecheck CI-authoritative (local tsgo panic without /proc).
-- Known failures: none new (targeted bc suites fully green; full suite + CI typecheck pending on final tree).
-- Needs the user: nothing for BC-P2a. Carried from the sweep: U1 live slot or waiver; formatter decision; host prompt template paths (see lingering sweep entry below).
+## agent_c (2026-12-23) — BC-P2a CLOSED (PR #607 merged 480ce47c130f2c1ef35baedc1a0ec6c551c9c376, pinned head bad25e802652b9c797d76d4d09259c677824746a, CI green); this record PR closes STATE/card
+- Done: rich acp_status ranges enumeration in src/extensions/billion-context/tools.ts (candidateRuns from analyzeUnfolded pendingT1 definition; StatusSummary.foldRanges computed in buildSuggestion with summaryMass derived from it; acp_status capped lists + description clause). Tests: bc-tier-nudge BC-P2a units (folded/protected/sub-threshold/single-entry/tie-break/trim), bc-tools description+faux output pins.
+- Reviews and gates: independent reviewer APPROVE-WITH-NOTES (first report garbled in transit, re-briefed clean — NOTES); dedupe + extra pins applied from its notes. Targeted 27/27, all bc-* 134/134, full 2345/2287/22-fail baseline. PR #607 merged at pinned head, verified ancestor of origin/main.
+- How to run/test: node --import tsx --test tests/bc-tier-nudge.test.ts tests/bc-tools.test.ts tests/bc-refs-note.test.ts; full vs 22 known container fails.
+- Needs the user: nothing for BC-P2a. Carried: BC-P2 remaining subitems need owner specs/design (NOTES); U1 slot or waiver; formatter decision; host prompt templates. Prod untouched; merging deploys nothing.
 
 ## agent_c (2026-12-23) — Lingering items sweep in flight on agent/c-lingering-docs (off origin/main a2053da); TURN-FIX closed entry follows
 - Current task: owner request to complete lingering items — sweep of every open PLAN item on main a2053da (voice U1, Arch PR8 formatter half, BC-P2 defers, agent-prompt/WORKFLOW path item, LIVE-STREAM LS-1..4, stale PROV1 heading claim).

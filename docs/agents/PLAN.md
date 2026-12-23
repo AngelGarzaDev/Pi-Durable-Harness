@@ -126,7 +126,7 @@ Resolved 2026-12-19 by agent_a at the user's request ("merge it properly"): orig
 
 (Split out by WF-3 2026-12-19, agent_a, from the [x] DONE drift-audit section archived in docs/agents/archive/PLAN-2026-11-and-12.md; these defer items were never carded with Depends/Build.)
 
-- [~] agent_c agent/c-bc-p2-status-ranges BC-P2a rich acp_status ranges (enumeration slice) — Depends: nothing (BC-P3 PR #572 merged) — cards/BC-P2a.md
+- [x] agent_c agent/c-bc-p2-status-ranges BC-P2a rich acp_status ranges (enumeration slice) — Depends: nothing (BC-P3 PR #572 merged) — cards/BC-P2a.md — MERGED PR #607 (merge 480ce47c130f2c1ef35baedc1a0ec6c551c9c376, pinned head bad25e802652b9c797d76d4d09259c677824746a, CI test+compose-config success). BC-P2 umbrella stays [ ] for the remaining subitems (block ops, acp_cache, decompress extras/media, packs/surface-config — reasons in NOTES 2026-12-23).
 
 ## BC-P3 billion-context nudge/status: upstream tier arbitration + harvest/stall, port-adapted [x] MERGED PR #572 (merge 133ff2cd39e915f3d9430e3476bceb4013146d4a, pinned head 553053f163509d63dbd3bbeb92424b8ebac54f53; merge-update 0de610e3964dacb2ca4fa0084512c43d967ac1cd); claim released 956d6be
 
