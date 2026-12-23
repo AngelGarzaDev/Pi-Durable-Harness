@@ -20,7 +20,7 @@ test("render() applies the phase class and the Note/Answer role labels", () => {
 test("CSS quiets interim text and separates a final reply after tool steps", () => {
 	assert.ok(css.includes(".entry > .assistant.interim { color: var(--text-dim); }"));
 	assert.ok(css.includes(".kind-note .role { display: inline-block;"), "NOTE label sits inline at the note text start");
-	assert.ok(css.includes(".run + .entry .assistant.final:first-of-type { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; }"));
+	assert.ok(css.includes(".run-row + .entry .assistant.final:first-of-type { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; }"));
 });
 
 test("the run is a framed card, not a left rail", () => {
