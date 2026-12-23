@@ -62,21 +62,21 @@ test("a turn-limit pill distinguishes stopped, superseded and continuing verdict
 
 test("a fold pill counts refs and a compaction pill uses its summary", () => {
 	const fold = { kind: "bc.fold", data: { startRef: "m00003", endRef: "m00005", refs: ["m00003", "m00004", "m00005"], summary: "SUMMARY-TEXT" } };
-	assert.deepEqual(pillFor(fold), { tone: "muted", kind: "fold", text: "History folded · m00003–m00005 · 3 entries", detail: billionContextLine(fold) });
+	assert.deepEqual(pillFor(fold), { tone: "muted", kind: "fold", text: { head: "History folded", meta: "m00003–m00005 · 3 entries" }, detail: billionContextLine(fold) });
 
 	const one = { kind: "bc.fold", data: { startRef: "m00007", endRef: "m00007", refs: ["m00007"], summary: "s" } };
-	assert.deepEqual(pillFor(one), { tone: "muted", kind: "fold", text: "History folded · m00007 · 1 entry", detail: billionContextLine(one) });
+	assert.deepEqual(pillFor(one), { tone: "muted", kind: "fold", text: { head: "History folded", meta: "m00007 · 1 entry" }, detail: billionContextLine(one) });
 
 	const noRefs = { kind: "bc.fold", data: { summary: "s" } };
-	assert.equal(pillFor(noRefs).text, "History folded");
+	assert.deepEqual(pillFor(noRefs).text, { head: "History folded", meta: "" });
 
 	const unfold = { kind: "bc.unfold", data: { fold: "e1", refs: ["m00003", "m00004"] } };
 	assert.deepEqual(pillFor(unfold), { tone: "muted", kind: "fold", text: "History unfolded", detail: billionContextLine(unfold) });
 
 	assert.equal(COMPACTION_KIND, "pi.compaction");
-	assert.deepEqual(pillFor({ kind: COMPACTION_KIND, data: { summary: "earlier turns, condensed" } }), { tone: "muted", kind: "fold", text: "History folded", detail: "earlier turns, condensed" });
-	assert.deepEqual(pillFor({ kind: "pi.compaction", data: {} }), { tone: "muted", kind: "fold", text: "History folded", detail: null });
-	assert.deepEqual(pillFor({ kind: "pi.compaction", data: { summary: 42 } }), { tone: "muted", kind: "fold", text: "History folded", detail: null });
+	assert.deepEqual(pillFor({ kind: COMPACTION_KIND, data: { summary: "earlier turns, condensed" } }), { tone: "muted", kind: "fold", text: { head: "History folded", meta: "" }, detail: "earlier turns, condensed" });
+	assert.deepEqual(pillFor({ kind: "pi.compaction", data: {} }), { tone: "muted", kind: "fold", text: { head: "History folded", meta: "" }, detail: null });
+	assert.deepEqual(pillFor({ kind: "pi.compaction", data: { summary: 42 } }), { tone: "muted", kind: "fold", text: { head: "History folded", meta: "" }, detail: null });
 });
 
 test("an unknown kind without model messages is a generic pill, never the raw kind", () => {
@@ -98,14 +98,15 @@ test("entries with model messages and entries without a string kind get no pill"
 });
 
 test("foldBandText names the range, count, and folded tokens when present", () => {
-	assert.equal(
+	assert.deepEqual(
 		foldBandText({ kind: "bc.fold", data: { startRef: "m00001", endRef: "m00120", refs: ["a", "b"], summary: "s" } }),
-		"History folded · m00001–m00120 · 2 entries",
+		{ head: "History folded", meta: "m00001–m00120 · 2 entries" },
 	);
-	assert.equal(foldBandText({ kind: "bc.fold", data: { startRef: "m00001", endRef: "m00001", refs: ["a"] } }), "History folded · m00001 · 1 entry");
-	assert.equal(foldBandText({ kind: "bc.fold", data: { refs: [], sourceTokens: 12345 } }), "History folded · 0 entries · ~12345 tokens folded");
-	assert.equal(foldBandText({ kind: "pi.compaction", data: { summary: "s" } }), "History folded");
-});
+	assert.deepEqual(foldBandText({ kind: "bc.fold", data: { startRef: "m00001", endRef: "m00001", refs: ["a"] } }), { head: "History folded", meta: "m00001 · 1 entry" });
+	assert.deepEqual(foldBandText({ kind: "bc.fold", data: { refs: [], sourceTokens: 12345 } }), { head: "History folded", meta: "0 entries · ~12k tokens folded" });
+	assert.deepEqual(foldBandText({ kind: "bc.fold", data: { refs: Array(1191).fill("x"), sourceTokens: 261000, startRef: "m00001", endRef: "m01191" } }), { head: "History folded", meta: "m00001–m01191 · 1,191 entries · ~261k tokens folded" });
+	assert.deepEqual(foldBandText({ kind: "pi.compaction", data: { summary: "s" } }), { head: "History folded", meta: "" });
+});;
 
 test("WA-5: fold bands and error tags are wired in the builder and CSS (statics)", () => {
 	const root = join(import.meta.dirname, "..");

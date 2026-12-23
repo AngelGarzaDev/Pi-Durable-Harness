@@ -26,6 +26,11 @@
     <button type="button" id="chatsbtn" class="ghost btn-ghost" aria-expanded="false" aria-controls="chats" aria-label="Chats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <span id="crumb" class="crumb" title=""></span>
     <h1 id="title">Pi Durable</h1>
+    <div id="showfilter" class="showfilter" role="group" aria-label="Show in transcript">
+      <button type="button" data-show="everything" aria-pressed="true">Everything</button>
+      <button type="button" data-show="conversation" aria-pressed="false">Conversation</button>
+      <button type="button" data-show="problems" aria-pressed="false">Problems</button>
+    </div>
     <span id="status" data-state="off" role="status">connecting…</span>
     <button type="button" id="modelchip" class="ghost chipbtn btn-ghost" hidden></button>
     <button type="button" id="ctxring" class="ghost ringbtn btn-ghost" hidden aria-label="Context usage"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="ring-track" cx="12" cy="12" r="9"></circle><circle id="ringfill" class="ring-fill" cx="12" cy="12" r="9"></circle></svg><span id="ctxpcttext"></span></button>
@@ -348,12 +353,7 @@
     </div>
   </dialog>
   <div id="subagentbanner" hidden><span id="subagentbannertext"></span><button id="subagentparent" type="button">Back to parent chat</button></div>
-  <div id="showfilter" class="showfilter" role="group" aria-label="Show in transcript">
-    <span class="showfilter-label" aria-hidden="true">Show</span>
-    <button type="button" data-show="everything" aria-pressed="true">Everything</button>
-    <button type="button" data-show="conversation" aria-pressed="false">Conversation</button>
-    <button type="button" data-show="problems" aria-pressed="false">Problems</button>
-  </div>
+
   <div id="turnbar" class="turnbar" hidden><span id="turnbar-head" class="turnbar-head"></span><span id="turnbar-text" class="turnbar-text"></span></div>
   <div id="transcript"></div>
   <nav id="jumbrail" aria-label="Jump to a turn" hidden><span id="jump-here" class="jump-here"></span></nav>
