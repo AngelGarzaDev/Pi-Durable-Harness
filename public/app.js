@@ -1415,17 +1415,13 @@ function render(entries, conversationId, versions) {
 			for (const it of contentItems) {
 				if (it.cls === "pill") {
 					if (it.kind === "fold") {
-						// WA-5: folds are full-width dashed bands, not chips; the summary opens on demand.
+						// WA-5: folds are dashed bands, not chips; the kind icon sits in the gutter outside the band (appendKindIconBody) like every other kind row, and the summary opens on demand.
 						const band = document.createElement("div");
 						band.className = `fold-band ${kindClass(it.kind)}`;
-						const bandIcon = document.createElement("span");
-						bandIcon.className = "kind-icon fold-band-icon";
-						bandIcon.setAttribute("aria-hidden", "true");
-						bandIcon.innerHTML = kindIcon(it.kind);
 						const bandHead = document.createElement("span");
 						bandHead.className = "fold-band-head";
 						bandHead.textContent = it.pill.text?.head ?? String(it.pill.text ?? "");
-						const bandParts = [bandIcon, bandHead];
+						const bandParts = [bandHead];
 						if (it.pill.text?.meta) {
 							const bandMeta = document.createElement("span");
 							bandMeta.className = "fold-band-meta";
@@ -1444,7 +1440,10 @@ function render(entries, conversationId, versions) {
 							fold.append(foldHead, foldDetail);
 							band.appendChild(fold);
 						}
-						box.appendChild(band);
+						const row = document.createElement("div");
+						row.className = `fold-row ${kindClass(it.kind)}`;
+						appendKindIconBody(row, it.kind, band);
+						box.appendChild(row);
 					} else if (it.pill.detail) {
 						const pill = document.createElement("details");
 						pill.className = `event-pill pill-${it.pill.tone} ${kindClass(it.kind)}`;

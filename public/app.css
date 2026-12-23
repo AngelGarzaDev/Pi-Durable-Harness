@@ -397,7 +397,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .entry > .assistant.interim { color: var(--text-dim); }
 .kind-note .role { display: inline-block; margin-right: .5rem; color: var(--muted); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 /* kind gutter (WA-1): icon in a 36px left gutter, content to its right; colour from --kind. */
-.entry > .kind-you, .entry > .kind-spoken, .entry > .kind-steer, .entry > .kind-answer, .entry > .kind-note, .entry > .kind-thinking, .entry > .kind-subagent, .entry > .assistant.kind-error, .entry.run-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; align-items: start; }
+.entry > .kind-you, .entry > .kind-spoken, .entry > .kind-steer, .entry > .kind-answer, .entry > .kind-note, .entry > .kind-thinking, .entry > .kind-subagent, .entry > .assistant.kind-error, .entry.run-row, .entry > .fold-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; align-items: start; }
 .entry > .other { display: flex; }
 /* .other rows are hairline dividers (System event fallback): the gutter icon would sit on the line, so it is hidden. */
 .entry > .other .kind-icon { display: none; }
@@ -420,7 +420,6 @@ details.tool.kind-error { --tool: var(--k-error); }
 details.event-pill.kind-fold > summary { color: var(--k-fold); }
 /* WA-5 fold bands, event chips, error tags */
 .fold-band { border: 1px dashed var(--k-fold); background: var(--k-fold-tint); color: var(--k-fold); border-radius: var(--r-card); padding: .55rem .8rem; display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; }
-.fold-band-icon { position: static; width: 36px; flex: none; justify-content: center; display: flex; }
 .fold-band-head { font-weight: 600; color: var(--k-fold); }
 .fold-band-meta { color: var(--muted); }
 .fold-summary { margin-left: auto; }

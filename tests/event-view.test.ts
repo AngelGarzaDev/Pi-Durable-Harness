@@ -113,10 +113,17 @@ test("WA-5: fold bands and error tags are wired in the builder and CSS (statics)
 	const js = readFileSync(join(root, "public", "app.js"), "utf8");
 	assert.ok(js.includes('band.className = `fold-band ${kindClass(it.kind)}`'), "fold pills render as bands");
 	assert.ok(js.includes('"Show summary"'), "band summary opens on demand");
+	assert.ok(js.includes("fold-row"), "fold icon renders in a gutter row outside the band");
+	assert.ok(js.includes("appendKindIconBody(row, it.kind, band)"), "fold row uses the shared kind gutter helper");
+	assert.ok(js.includes("box.appendChild(row)"), "fold gutter row is what the entry box receives");
+	assert.ok(!js.includes("fold-band-icon"), "fold icon is no longer inside the band");
 	assert.ok(js.includes('errTag.className = "tool-error-tag"'), "error rows carry the Error tag");
 	assert.ok(js.includes('errTag.textContent = "Error"'), "error tag word");
 	const css = readFileSync(join(root, "public", "app.css"), "utf8");
 	assert.ok(css.includes(".fold-band {"), "fold band CSS exists");
+	assert.ok(css.includes(".entry > .fold-row"), "fold row joins the kind gutter grid");
+	assert.ok(css.includes(".entry.run-row, .entry > .fold-row { display: grid; grid-template-columns: 36px minmax(0, 1fr);"), "fold row shares the exact gutter grid template");
+	assert.ok(!css.includes("fold-band-icon"), "no in-band fold icon CSS");
 	assert.ok(css.includes(".tool-error-tag {"), "error tag CSS exists");
 	assert.ok(css.includes(".pill-fail { border-color: var(--err); }"), "fail chips have a red border");
 });
