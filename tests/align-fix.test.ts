@@ -1,0 +1,64 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+// ALIGN-FIX: every transcript row that carries a .kind-icon is a two-column grid row —
+// icon in column 1, exactly one .kind-body in column 2 — committed entries, the live
+// block (item 1) and the Work run wrapper (item 2) alike; short chats stack at the top
+// of #transcript instead of stretching (item 3). Source-string pins, like the other
+// UI suites: the shapes are the contract, and one shared helper keeps them identical.
+
+const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
+
+test("ALIGN-FIX item 1: one shared helper builds icon + kind-body for committed and live rows", () => {
+	assert.match(app, /function kindIconSpan\(iconName\) \{/, "kindIconSpan helper exists");
+	assert.match(app, /function kindBodyWrap\(\.\.\.children\) \{/, "kindBodyWrap helper exists");
+	assert.match(app, /function appendKindIconBody\(row, iconName, \.\.\.bodyChildren\) \{/, "appendKindIconBody helper exists");
+	const kindBodyAssignments = app.split('wrap.className = "kind-body"').length - 1;
+	assert.equal(kindBodyAssignments, 1, "the .kind-body class is assigned in exactly one place (kindBodyWrap)");
+	assert.ok(app.includes('appendKindIconBody(div, "thinking", det);'), "live thinking uses the shared helper");
+	assert.ok(app.includes('appendKindIconBody(div, "note", role, body);'), "live reply text uses the shared helper");
+	assert.ok(app.includes("appendKindIconBody(div, it.kind, role, body);"), "committed assistant rows use the shared helper");
+	assert.ok(app.includes("appendKindIconBody(div, it.kind, det);"), "committed thinking rows use the shared helper");
+	assert.ok(app.includes("appendKindIconBody(div, it.kind, topRow);"), "subagent report rows use the shared helper");
+	assert.ok(app.includes("appendKindIconBody(div, it.kind, msgLabel, msgText);"), "user rows pass label+text straight to the shared helper (no nested kind-body)");
+	assert.ok(app.includes("appendKindIconBody(div, it.kind, holder);"), "other rows pass a plain holder to the shared helper (no nested kind-body)");
+	assert.ok(!app.includes("const bodyWrap = kindBodyWrap()"), "no pre-wrapped bodyWrap is nested inside the helper's kind-body");
+	assert.ok(!app.includes("div.append(kindSpan, role, body)"), "live text no longer appends role/body unwrapped (the squeeze bug)");
+	assert.ok(!app.includes("div.append(kindSpan, det)"), "live thinking no longer appends details unwrapped");
+	assert.ok(!app.includes("div.append(kindSpan, bodyWrap)"), "no manual kindSpan+bodyWrap appends remain");
+});
+
+test("ALIGN-FIX item 2: the Work run sits in column 2 on the same grid as message bodies", () => {
+	assert.ok(app.includes('row.className = "entry run-row kind-work" + (summary.errors > 0 ? " run-has-error" : "")'), "renderRun returns an entry run-row wrapper carrying kind-work and, on errors, run-has-error");
+	assert.ok(app.includes('appendKindIconBody(row, "work", run);'), "the run card itself is the kind-body child");
+	assert.ok(!app.includes('"kind-icon run-icon"'), "the work icon left the run summary (it lives in the gutter now)");
+	assert.match(
+		css,
+		/\.entry > \.kind-note, [^{]*\.entry\.run-row[^{]*\{ display: grid; grid-template-columns: 36px minmax\(0, 1fr\); gap: 12px; align-items: start; \}/,
+		"run rows share the exact two-column grid template with note bodies, so the card's left edge equals a note .kind-body's left edge",
+	);
+	assert.ok(css.includes(".run.kind-work { border: 1px solid"), "the run card keeps its frame");
+	assert.ok(css.includes("border-left: 3px solid var(--k-work);"), "the run card keeps its amber left bar");
+	assert.ok(css.includes("background: var(--k-work-tint);"), "the run card keeps its tint");
+	assert.ok(!css.includes(".run-summary .kind-icon"), "the old inline-summary icon rule is gone");
+	assert.ok(app.includes('if (summary.errors > 0) run.classList.add("run-has-error");'), "the inner run carries run-has-error co-located with kind-work, so the Show filters (selecting .kind-work:not(.run-has-error)) keep failed runs visible in Problems mode");
+	assert.ok(css.includes(".run-row { margin-top: .6rem; }"), "the run row carries the top margin");
+	assert.ok(css.includes(".run-row .run { margin-top: 0; }"), "the card inside the row drops its top margin so it aligns with the gutter icon");
+});
+
+test("ALIGN-FIX item 3: a short chat stacks rows at the top instead of stretching them", () => {
+	assert.ok(
+		css.includes("flex-direction: row; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; scroll-behavior: smooth;"),
+		"#transcript pins its lines to the top (align-content/align-items flex-start)",
+	);
+	assert.ok(css.includes("#transcript:empty::before"), "the empty state is still styled");
+	assert.ok(css.includes("#transcript:empty { align-content: stretch; }"), "an empty transcript stretches its single line so the ::before auto margins centre it");
+	assert.ok(css.includes('content: "What are we working on?"; margin: auto;'), "the empty state still centres itself");
+});
+
+test("ALIGN-FIX: the stale LIVE-STREAM gutter comment is gone", () => {
+	assert.ok(!css.includes("Gutter padding comes from"), "no comment claims gutter padding the grid no longer provides that way");
+	assert.ok(css.includes("kindBodyWrap row shape (ALIGN-FIX)"), "the live-entry comment describes the shared row shape");
+});

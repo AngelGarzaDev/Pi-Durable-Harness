@@ -78,8 +78,8 @@ test("app.js builds the live block open (thinking) with the Writing… markdown 
 	assert.ok(builderAt >= 0, "buildLiveBlock found");
 	const builder = appJs.slice(builderAt, appJs.indexOf("function render(", builderAt));
 	assert.match(builder, /det\.open = true/, "live thinking details start open like committed thinking");
-	assert.ok(builder.includes('kindIcon("thinking")'));
-	assert.ok(builder.includes('kindIcon("note")'));
+	assert.ok(builder.includes('appendKindIconBody(div, "thinking", det)'), "live thinking goes through the shared gutter-row helper (ALIGN-FIX)");
+	assert.ok(builder.includes('appendKindIconBody(div, "note", role, body)'), "live text goes through the shared gutter-row helper (ALIGN-FIX)");
 	assert.ok(builder.includes("renderMarkdown(b.text)"), "live text goes through the shared markdown renderer");
 	assert.ok(liveViewJs.includes("Writing…"), "the text block heading is Writing…");
 });

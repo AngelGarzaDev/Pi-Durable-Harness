@@ -1091,10 +1091,6 @@ function renderRun(items) {
 	});
 	const head = document.createElement("summary");
 	head.className = "run-summary";
-	const icon = document.createElement("span");
-	icon.className = "kind-icon run-icon";
-	icon.innerHTML = kindIcon("work");
-	head.appendChild(icon);
 	const summaryText = document.createElement("span");
 	summaryText.className = "run-text";
 	const labelParts = work.label.split(" · ");
@@ -1155,7 +1151,10 @@ function renderRun(items) {
 		stepsEl.appendChild(stepEl);
 	}
 	run.append(head, stepsEl);
-	return run;
+	const row = document.createElement("div");
+	row.className = "entry run-row kind-work" + (summary.errors > 0 ? " run-has-error" : "");
+	appendKindIconBody(row, "work", run);
+	return row;
 }
 
 // WA-7 show filter: mode per chat (localStorage, guarded in show-filter.js), applied as a
@@ -1242,6 +1241,26 @@ function updateJumpHere() {
 out.addEventListener("scroll", updateJumpHere, { passive: true });
 window.addEventListener("resize", updateJumpHere);
 
+// WA-POLISH row shape, shared by the committed builder, the live block and the run wrapper
+// (ALIGN-FIX): a .kind-icon span auto-placed in grid column 1 and exactly one .kind-body in
+// column 2. One helper so the row shapes cannot drift again (LIVE-STREAM shipped without it).
+function kindIconSpan(iconName) {
+	const span = document.createElement("span");
+	span.className = "kind-icon";
+	span.setAttribute("aria-hidden", "true");
+	span.innerHTML = kindIcon(iconName);
+	return span;
+}
+function kindBodyWrap(...children) {
+	const wrap = document.createElement("div");
+	wrap.className = "kind-body";
+	wrap.append(...children);
+	return wrap;
+}
+function appendKindIconBody(row, iconName, ...bodyChildren) {
+	row.append(kindIconSpan(iconName), kindBodyWrap(...bodyChildren));
+}
+
 // LIVE-STREAM (LS-3): the one live block after the last entry while a generation is writing.
 // Thinking mirrors the committed thinking row (open details); reply text mirrors an interim
 // Note headed "Writing…" through the same markdown renderer. The block is rebuilt per applied
@@ -1251,11 +1270,7 @@ function buildLiveBlock(live) {
 	const box = document.createElement("div");
 	box.className = "entry live-entry";
 	for (const b of liveBlocksOf(live)) {
-		const kindSpan = document.createElement("span");
-		kindSpan.className = "kind-icon";
-		kindSpan.setAttribute("aria-hidden", "true");
 		if (b.kind === "thinking") {
-			kindSpan.innerHTML = kindIcon("thinking");
 			const div = document.createElement("div");
 			div.className = "thinking kind-thinking";
 			const det = document.createElement("details");
@@ -1270,10 +1285,9 @@ function buildLiveBlock(live) {
 				pre.textContent = b.text;
 				det.appendChild(pre);
 			}
-			div.append(kindSpan, det);
+			appendKindIconBody(div, "thinking", det);
 			box.appendChild(div);
 		} else {
-			kindSpan.innerHTML = kindIcon("note");
 			const div = document.createElement("div");
 			div.className = "assistant interim kind-note live-text";
 			const role = document.createElement("div");
@@ -1283,7 +1297,7 @@ function buildLiveBlock(live) {
 			body.className = "md";
 			body.innerHTML = renderMarkdown(b.text);
 			enhanceCode(body);
-			div.append(kindSpan, role, body);
+			appendKindIconBody(div, "note", role, body);
 			box.appendChild(div);
 		}
 	}
@@ -1458,10 +1472,6 @@ function render(entries, conversationId, versions) {
 				}
 				const div = document.createElement("div");
 				div.className = it.cls + (it.phase ? ` ${it.phase}` : "") + ` ${kindClass(it.kind)}`;
-				const kindSpan = document.createElement("span");
-				kindSpan.className = "kind-icon";
-				kindSpan.setAttribute("aria-hidden", "true");
-				kindSpan.innerHTML = kindIcon(it.kind);
 				if (it.cls === "assistant") {
 					const role = document.createElement("div");
 					role.className = "role";
@@ -1470,10 +1480,7 @@ function render(entries, conversationId, versions) {
 					body.className = "md";
 					body.innerHTML = renderMarkdown(it.text);
 					enhanceCode(body);
-					const bodyWrap = document.createElement("div");
-					bodyWrap.className = "kind-body";
-					bodyWrap.append(role, body);
-					div.append(kindSpan, bodyWrap);
+					appendKindIconBody(div, it.kind, role, body);
 					if (it.speak) copyButtons.push(copyButton(it.text));
 				} else {
 					if (it.cls === "thinking") {
@@ -1494,10 +1501,7 @@ function render(entries, conversationId, versions) {
 							pre.textContent = it.text;
 							det.appendChild(pre);
 						}
-						const bodyWrap = document.createElement("div");
-					bodyWrap.className = "kind-body";
-					bodyWrap.appendChild(det);
-					div.append(kindSpan, bodyWrap);
+						appendKindIconBody(div, it.kind, det);
 					} else if (it.kind === "subagent" && it.report) {
 						const det = document.createElement("details");
 						det.className = "subagent-report-row";
@@ -1532,13 +1536,8 @@ function render(entries, conversationId, versions) {
 							};
 							topRow.appendChild(openBtn);
 						}
-						const bodyWrap = document.createElement("div");
-						bodyWrap.className = "kind-body";
-						bodyWrap.appendChild(topRow);
-						div.append(kindSpan, bodyWrap);
+						appendKindIconBody(div, it.kind, topRow);
 					} else {
-						const bodyWrap = document.createElement("div");
-						bodyWrap.className = "kind-body";
 						if (it.cls === "user") {
 							const msgLabel = document.createElement("div");
 							msgLabel.className = "msg-label";
@@ -1555,11 +1554,12 @@ function render(entries, conversationId, versions) {
 							const msgText = document.createElement("div");
 							msgText.className = "msg-text";
 							msgText.textContent = it.text;
-							bodyWrap.append(msgLabel, msgText);
+							appendKindIconBody(div, it.kind, msgLabel, msgText);
 						} else {
-							bodyWrap.textContent = it.text ? `${it.label}: ${it.text}` : it.label;
+							const holder = document.createElement("div");
+							holder.textContent = it.text ? `${it.label}: ${it.text}` : it.label;
+							appendKindIconBody(div, it.kind, holder);
 						}
-						div.append(kindSpan, bodyWrap);
 					}
 				}
 				box.appendChild(div);

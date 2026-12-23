@@ -1,5 +1,14 @@
 # STATE
 
+## agent_b (2026-12-23) — ALIGN-FIX implementation IN FLIGHT (branch agent/b-align-fix off origin/main 9b886b9)
+
+- Current task: owner "Complete the fix." — docs/agents/cards/ALIGN-FIX.md items 1-3 (live `.kind-body` shared helper first; Work-card two-column layout; `#transcript` flex-start). PLAN line 274 claimed [~] agent_b.
+- Next step: focused re-review of the review fixes (record outcome FIRST in NOTES), then commit/PR/CI/merge/closeout. Reviewer CHANGES-REQUESTED recorded FIRST in NOTES; fixes applied: run-has-error mirrored onto inner details.run (Show-filter co-location), user/other single kind-body (msgLabel/msgText direct, plain holder), #transcript:empty stretch + .run-row margin. Gates post-fix: targeted 161/161 EXIT 0 incl show-filter (align-targeted3.log); full 2374 = 2316/22/36 exact baseline EXTRA/MISSING empty (align-full2.log); node --check EXIT 0.
+- In flight: focused re-review delegate (foreground, fix diff) — record outcome FIRST in NOTES on return.
+- How to run/test: targeted `node --import tsx --test tests/align-fix.test.ts tests/live-view.test.ts tests/live-partial.test.ts tests/view-patch.test.ts tests/view-patch-store.test.ts tests/view-patch-wiring.test.ts tests/kind-tags.test.ts tests/run-view.test.ts tests/messages-ui.test.ts tests/main-area.test.ts tests/phone-ui.test.ts tests/css-tokens.test.ts`; full `npm test` vs 22 baseline (/workspace/durable-web-b/base-fails.txt); typecheck CI-authoritative.
+- Known failures: none new expected.
+- Needs the user: nothing new. (Standing: owner redeploys from main by hand — merges never deploy; prod 8787/8790 untouched.)
+
 ## agent_b (2026-12-23) — ALIGN-FIX pack landed (docs only, checked at main fdc4da0 #613)
 
 - Done: owner paste pack landed exactly as pasted after verifying at origin/main fdc4da0 that `docs/agents/cards/ALIGN-FIX.md` did not exist: new `cards/ALIGN-FIX.md` verbatim (items 1-3: live block missing `.kind-body` wrapper so streaming text lands in the 36px icon column, Work cards outside the icon column, short chats stretched — Depends: nothing), PLAN unchecked ALIGN-FIX line added after the ticked LIVE-STREAM line, workflow-drift lesson recorded in NOTES. No code changes; implementation claimed later (plan order: item 1 first, shared row helper preferred).
