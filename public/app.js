@@ -369,7 +369,7 @@ function items(entry) {
 				else if (b.type === "thinking") {
 					// Empty/whitespace-only thinking (e.g. signature-only blocks) shows no row;
 					// .text fallback covers providers that leave .thinking empty.
-					const thinkText = typeof b.thinking === "string" && b.thinking ? b.thinking : typeof b.text === "string" ? b.text : "";
+					const thinkText = typeof b.thinking === "string" && b.thinking.trim() ? b.thinking : typeof b.text === "string" ? b.text : "";
 					if (thinkText.trim()) result.push({ cls: "thinking", kind: "thinking", label: "Thinking", text: thinkText, lines: thinkText.split("\n").length });
 				} else if (b.type === "redacted_thinking") result.push({ cls: "thinking", kind: "thinking", label: "Thinking (hidden by the provider)", text: "", redacted: true });
 				else if (b.type === "text" && b.text) result.push({ cls: "assistant", label: "claude", text: b.text, speak: true, phase, kind: kindForAssistantPhase(phase) });

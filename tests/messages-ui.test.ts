@@ -180,7 +180,7 @@ test("WA-3: thinking blocks become expanded rows; interim is Note, final is Answ
 	assert.ok(js.includes('b.type === "thinking"'), "thinking blocks become items");
 	assert.ok(js.includes('b.type === "redacted_thinking"'), "redacted thinking blocks become items");
 	assert.ok(js.includes("Thinking (hidden by the provider)"), "redacted thinking shows the hidden label");
-	assert.ok(js.includes('typeof b.thinking === "string" && b.thinking ? b.thinking : typeof b.text === "string" ? b.text : ""'), "empty .thinking falls back to .text instead of an empty row");
+	assert.ok(js.includes('typeof b.thinking === "string" && b.thinking.trim() ? b.thinking : typeof b.text === "string" ? b.text : ""'), "empty .thinking falls back to .text instead of an empty row");
 	assert.ok(js.includes('if (thinkText.trim()) result.push({ cls: "thinking"'), "empty/whitespace-only thinking produces no row (no zero-lines Thinking)");
 	assert.ok(!js.includes("lines: thinkText ? thinkText.split"), "old unconditional zero-lines thinking form is gone");
 	assert.ok(js.includes('it.cls === "thinking"'), "the builder renders a thinking row");
