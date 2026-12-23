@@ -35,6 +35,13 @@
 - Known failures: none new (22 container-baseline fails only).
 - Needs the user: owner redeploy from main by hand, then manual check - scroll up near the top in a long chat, including while an answer is streaming and after the view has been parked at the top: older history must load and the reading position stay anchored. Standing needs unchanged: U1 live-slot measurements or waiver, Arch PR8 formatter choice, BC-P2 remaining specs, host prompt template path fix. Production 8787/8790 untouched.
 
+## agent_a (2026-12-23) — CONV-HIDE-FAILED in flight (branch agent/a-conv-hide-failed, claimed 6a9df29 on origin/agent/shared-claims)
+- Current: owner decided verbatim "Failed runs should not appear in conversation view." Hiding failed work runs (.run-has-error) in conversation view too: app.css:755 .kind-work:not(.run-has-error) becomes .kind-work; Problems :757 unchanged (failed runs stay visible there). Test pins updated (show-filter.test.ts:84, align-fix.test.ts:46 message).
+- Done gates: targeted 9/9 pass; full suite 2360 = 2302 pass / 22 fail (exact baseline); local typecheck unavailable (tsc not found, exit 127 - CI authoritative). Independent reviewer APPROVE-WITH-NOTES (verdict first in NOTES.md); claim 6a9df29 verified on origin after fetch. Next: commit explicit files only (never logs/), push, PR, CI, merge, release claim.
+- Known failures: full suite expected exact 22 baseline fails on main (CI-authoritative; actual noted at merge).
+- Needs the user: nothing for this change. Owner redeploys production by hand after merge if ready (merge deploys nothing; prod ports 8787/8790 untouched, read-only checks only). FILTER-INTEGRATION-PIN remains queued in PLAN.
+
+
 ## agent_a (2026-12-23) — CONV-HIDE-FIX2 docs record in flight (branch agent/a-conv-hide-fix2; claim 9ae5ffde25f0770dfa797171591d365087abbf7f on agent/shared-claims)
 - Current: docs-only PR recording the owner report ("I deployed to prod, and work boxes still appear in conversation view."), the prod mixed-asset evidence as reported, and origin/main actuals: app.css:755 hides successful .kind-work rows in conversation view while .run-has-error failed runs stay visible; Problems (:757) keeps failed runs. No code change in this PR.
 - Next: push agent/a-conv-hide-fix2, open PR to main, CI green expected exact 22 baseline fails (note actual), merge at pinned head, release the shared-claims claim, final verify, report.

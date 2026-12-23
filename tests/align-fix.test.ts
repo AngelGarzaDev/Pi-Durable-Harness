@@ -43,7 +43,7 @@ test("ALIGN-FIX item 2: the Work run sits in column 2 on the same grid as messag
 	assert.ok(css.includes("border-left: 3px solid var(--k-work);"), "the run card keeps its amber left bar");
 	assert.ok(css.includes("background: var(--k-work-tint);"), "the run card keeps its tint");
 	assert.ok(!css.includes(".run-summary .kind-icon"), "the old inline-summary icon rule is gone");
-	assert.ok(app.includes('if (summary.errors > 0) run.classList.add("run-has-error");'), "the inner run carries run-has-error co-located with kind-work, so the Show filters (selecting .kind-work:not(.run-has-error)) keep failed runs visible in Problems mode");
+	assert.ok(app.includes('if (summary.errors > 0) run.classList.add("run-has-error");'), "the inner run carries run-has-error co-located with kind-work, so Problems mode (selecting .kind-work:not(.run-has-error)) keeps failed runs visible while conversation mode hides all .kind-work runs including failed ones (CONV-HIDE-FAILED, owner decision 2026-12-23)");
 	assert.ok(css.includes(".run-row { margin-top: .6rem; }"), "the run row carries the top margin");
 	assert.ok(css.includes(".run-row .run { margin-top: 0; }"), "the card inside the row drops its top margin so it aligns with the gutter icon");
 });
