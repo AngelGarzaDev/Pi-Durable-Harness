@@ -317,3 +317,7 @@ Landed on agent/b-workarea, merged PR #592 (merge 7be63f97ee59fa7f6f780d7c966da7
 ## (owner) Folded-history icon outside its box [~] agent_a agent/a-fold-icon — owner 2026-12-23: "The history folded icon should be outside its box to be consistent with the other output types."
 
 - [x] FOLD-ICON move the fold kind icon into the 36px gutter outside the dashed band (fold-row + appendKindIconBody, drop .fold-band-icon) — Depends: nothing — cards/FOLD-ICON.md — MERGED PR #633 (merge f4e71a33e1d4699c74a71df7ed5ed97cd36a8c59, pinned ef2340c09b051689cf0cb88c5a215fb812adbc76, CI green)
+
+## (owner) Align gutter icons with headline [~] agent_a agent/a-icon-align — owner 2026-12-23: "align each icon with it's text line instead of the top of its box... I would like this and all other icons to align with the title/headline of the box instead."
+
+- [~] ICON-ALIGN drop each kind gutter icon to its box headline line (CSS padding-top per kind) — Depends: nothing — cards/ICON-ALIGN.md
