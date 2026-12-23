@@ -316,4 +316,4 @@ Landed on agent/b-workarea, merged PR #592 (merge 7be63f97ee59fa7f6f780d7c966da7
 
 ## (owner) Folded-history icon outside its box [~] agent_a agent/a-fold-icon — owner 2026-12-23: "The history folded icon should be outside its box to be consistent with the other output types."
 
-- [~] FOLD-ICON move the fold kind icon into the 36px gutter outside the dashed band (fold-row + appendKindIconBody, drop .fold-band-icon) — Depends: nothing — cards/FOLD-ICON.md
+- [x] FOLD-ICON move the fold kind icon into the 36px gutter outside the dashed band (fold-row + appendKindIconBody, drop .fold-band-icon) — Depends: nothing — cards/FOLD-ICON.md — MERGED PR #633 (merge f4e71a33e1d4699c74a71df7ed5ed97cd36a8c59, pinned ef2340c09b051689cf0cb88c5a215fb812adbc76, CI green)

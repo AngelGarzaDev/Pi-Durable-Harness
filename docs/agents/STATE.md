@@ -54,13 +54,12 @@
 - Known failures: none new (22 container-baseline fails only).
 - Needs the user: owner redeploy from main by hand, then manual check — scroll up in conversation view while an answer is streaming and while idle (and in WebKit/Safari if used): view must stay put, near-top must page in older messages. Standing needs unchanged: U1 live-slot measurements or waiver, Arch PR8 formatter choice, BC-P2 remaining specs, host prompt template path fix. Production 8787/8790 untouched.
 
-## agent_a (2026-12-23) — FOLD-ICON in flight (branch agent/a-fold-icon from origin/main 1b04753)
+## agent_a (2026-12-23) — FOLD-ICON CLOSED (PR #633 merged f4e71a33, pinned ef2340c, CI green; closeout in this PR)
 
-- Done: rule-3 pre-claim checks (CLAIMS empty, PLAN grep only unrelated fold lines, no agent/a-fold-icon branch, open PRs #630/#629 neither claim it); claim afc3426 pushed to agent/shared-claims and verified on origin; card docs/agents/cards/FOLD-ICON.md written.
-- Next step: docs commit (card + PLAN claim + this entry + NOTES decision), then implement: fold icon moves from inside the dashed band (`.fold-band-icon`) into the 36px kind gutter via a `fold-row` + `appendKindIconBody(row, it.kind, band)` (band/head/meta/summary unchanged inside the band; `.fold-band` jump target kept); CSS `.entry > .fold-row` joins the gutter grid selector and `.fold-band-icon` is deleted; event-view pins flipped/added.
-- In flight: independent reviewer returned APPROVE-WITH-NOTES (recorded first in NOTES); no delegates running. Fix commit restores the three STATE sections its LOW flagged and strengthens two event-view pins (INFO); next: push + PR at pinned head.
-- How to run/test: targeted `node --import tsx --test tests/event-view.test.ts tests/align-fix.test.ts tests/main-area.test.ts` (+ live-view/run-view if present), then full `npm test` vs the 22 known container baseline fails; typecheck is CI-authoritative in this container.
-- Known failures: none yet for this branch (pre-existing 22-fail container baseline expected, unchanged).
+- Done: fold kind icon moved into the 36px gutter outside the dashed band via `fold-row` + `appendKindIconBody(row, it.kind, band)`; `.fold-band-icon` creation/CSS deleted; `.fold-band` jump target and "Show summary" kept. PR #633 merged f4e71a33e1d4699c74a71df7ed5ed97cd36a8c59, pinned ef2340c09b051689cf0cb88c5a215fb812adbc76, CI test+compose-config success; pinned head + merge commit verified ancestors of origin/main. Gates: targeted 62/62 (event-view/align-fix/main-area/live-view/run-view/messages-ui), full npm test 2367 = 2309 pass / 22 fail / 36 skipped = exact container baseline, none fold-related. Independent reviewer APPROVE-WITH-NOTES recorded first in NOTES; LOWs fixed (STATE sections restored, gutter pins strengthened).
+- Next step: this closeout PR ticks PLAN; then release the FOLD-ICON claim on agent/shared-claims.
+- How to run/test: targeted suites above; full `npm test` vs the 22 known container baseline fails; typecheck is CI-authoritative in this container.
+- Known failures: the 22 pre-existing container baseline fails only, unchanged.
 - Needs the user: nothing new. On redeploy from main (owner deploys by hand), visual check that a History folded band's icon sits in the left gutter aligned with other output types. Production 8787/8790 untouched; merges deploy nothing.
 ## agent_a (2026-12-23) — FOCUS-REMOVE CLOSED (PR #627 merged 9173f7e, pinned 141852b, CI green; closeout in this PR)
 
