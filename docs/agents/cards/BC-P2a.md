@@ -1,0 +1,13 @@
+**Card BC-P2a — rich acp_status ranges (enumeration slice).** [~] agent_c agent/c-bc-p2-status-ranges Depends: nothing (BC-P3 status meters merged PR #572). Split from the BC-P2 defer item by the 2026-12-23 lingering-items sweep; scoped by a researcher delegate, verified by the lead in code.
+
+Needs: interpretation decision (lead, under the owner's 2026-12-23 "complete lingering items" instruction): "rich acp_status ranges" = enumerating active fold ranges + foldable candidate runs, per docs/BILLION-CONTEXT-PORT.md:67 ("acp_status reporting usage and which ranges can still be compressed"). The other BC-P2 subitems stay deferred with reasons in NOTES (block ops need a design-first card; acp_cache/decompress-extras/packs have no in-repo definition).
+
+Build (src/extensions/billion-context/tools.ts only):
+- analyzeUnfolded also returns candidateRuns: every boundary-trimmed unfolded run at/over MIN_EFFECTIVE_TOKENS (the pendingT1 definition), ordered by approxTokens desc (ties by startRef asc). buildSuggestion choice logic unchanged; it passes candidateRuns through.
+- StatusSummary gains foldRanges: {startRef, endRef, tier, approxTokens}[] from activeFolds (tier = FoldData.tier ?? 1; approxTokens = approxTokensOf(summary), so the foldRanges approx sum equals summaryMass) and candidateRuns: SuggestedFold[]. statusOf populates both (additive fields; nudge.ts consumes StatusSummary additively).
+- makeAcpStatusTool output appends capped enumeration after the suggested-next segment: "Active fold ranges: …" (newest 8, transcript order, "+N older" overflow mirroring nudge.ts formatFoldList) and "Foldable runs: …" (top 8 by approx tokens, entries + approx tokens each, "+N more" overflow); empty lists read "none". Cap is a local const in tools.ts (tools.ts must not import nudge.ts — cycle note at tools.ts:18-20). Description gains one clause naming the ranges fields.
+- No change to: tool parameters (obj({})), replay flag, persisted fold kinds (folds.ts), extension registration, shared/protocol.ts.
+
+Owns: src/extensions/billion-context/tools.ts; tests/bc-tier-nudge.test.ts + tests/bc-tools.test.ts (description pins updated same-strength with the reason in the commit); docs/agents/cards/BC-P2a.md + this PLAN subitem + STATE own entry + NOTES append.
+
+Acceptance: statusOf unit asserts (foldRanges content/order/tier + approx-sum == summaryMass; candidateRuns excludes folded, protected and sub-500-token runs; empty transcript => empty lists); faux-harness acp_status output carries both range lists; targeted bc-tier-nudge/bc-tools/bc-refs-note green; typecheck (CI authoritative in container); full suite vs the 22 known container fails; independent reviewer; pinned CI.
