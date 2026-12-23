@@ -1096,7 +1096,18 @@ function renderRun(items) {
 	head.appendChild(icon);
 	const summaryText = document.createElement("span");
 	summaryText.className = "run-text";
-	summaryText.textContent = work.label;
+	const labelParts = work.label.split(" · ");
+	const workHead = document.createElement("span");
+	workHead.className = "run-work";
+	workHead.textContent = labelParts.slice(0, 2).join(" · ");
+	summaryText.appendChild(workHead);
+	const talliesText = labelParts.slice(2).join(" · ");
+	if (talliesText) {
+		const talliesEl = document.createElement("span");
+		talliesEl.className = "run-tallies";
+		talliesEl.textContent = ` · ${talliesText}`;
+		summaryText.appendChild(talliesEl);
+	}
 	head.appendChild(summaryText);
 	if (summary.errors > 0) {
 		const failed = document.createElement("span");
@@ -1330,7 +1341,7 @@ function render(entries, conversationId, versions) {
 		const box = blockCache.get(entryKey, useVersions ? blockSignature({ id: e.id ?? null, ver, kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key) }) : blockSignature({ kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key), contentItems }), () => {
 			// One box per entry, so the branch button can sit under the whole entry and show on hover.
 			const box = document.createElement("div");
-			box.className = "entry" + (e.kind === "pi.user" ? " entry-user" : "") + (list.at(-1).key ? " entry-tools" : "");
+			box.className = "entry" + (e.kind === "pi.user" ? " entry-user" : "") + (list.at(-1).key ? " entry-tools" : "") + (contentItems.length === 1 && contentItems[0].cls === "pill" && contentItems[0].kind !== "fold" ? " entry-pill" : "");
 			const copyButtons = [];
 			for (const it of contentItems) {
 				if (it.cls === "pill") {
@@ -1342,10 +1353,17 @@ function render(entries, conversationId, versions) {
 						bandIcon.className = "kind-icon fold-band-icon";
 						bandIcon.setAttribute("aria-hidden", "true");
 						bandIcon.innerHTML = kindIcon(it.kind);
-						const bandText = document.createElement("span");
-						bandText.className = "fold-band-text";
-						bandText.textContent = it.pill.text;
-						band.append(bandIcon, bandText);
+						const bandHead = document.createElement("span");
+						bandHead.className = "fold-band-head";
+						bandHead.textContent = it.pill.text?.head ?? String(it.pill.text ?? "");
+						const bandParts = [bandIcon, bandHead];
+						if (it.pill.text?.meta) {
+							const bandMeta = document.createElement("span");
+							bandMeta.className = "fold-band-meta";
+							bandMeta.textContent = it.pill.text.meta;
+							bandParts.push(bandMeta);
+						}
+						band.append(...bandParts);
 						if (it.pill.detail) {
 							const fold = document.createElement("details");
 							fold.className = "fold-summary";
@@ -1403,7 +1421,10 @@ function render(entries, conversationId, versions) {
 					body.className = "md";
 					body.innerHTML = renderMarkdown(it.text);
 					enhanceCode(body);
-					div.append(kindSpan, role, body);
+					const bodyWrap = document.createElement("div");
+					bodyWrap.className = "kind-body";
+					bodyWrap.append(role, body);
+					div.append(kindSpan, bodyWrap);
 					if (it.speak) copyButtons.push(copyButton(it.text));
 				} else {
 					if (it.cls === "thinking") {
@@ -1424,29 +1445,72 @@ function render(entries, conversationId, versions) {
 							pre.textContent = it.text;
 							det.appendChild(pre);
 						}
-						div.append(kindSpan, det);
+						const bodyWrap = document.createElement("div");
+					bodyWrap.className = "kind-body";
+					bodyWrap.appendChild(det);
+					div.append(kindSpan, bodyWrap);
 					} else if (it.kind === "subagent" && it.report) {
 						const det = document.createElement("details");
 						det.className = "subagent-report-row";
 						div.setAttribute("data-report-status", it.report.status || "");
 						const sum = document.createElement("summary");
 						const lines = it.text.split("\n").length;
-						sum.textContent = `${it.report.label} · ${lines} line${lines === 1 ? "" : "s"}`;
+						const badge = document.createElement("span");
+						badge.className = "subagent-report-badge";
+						badge.textContent = it.report.agent || "subagent";
+						const sumText = document.createElement("span");
+						sumText.textContent = `${it.report.label} · ${lines} line${lines === 1 ? "" : "s"}`;
+						sum.append(badge, sumText);
 						det.appendChild(sum);
 						const pre = document.createElement("pre");
 						pre.className = "subagent-report-body";
 						pre.textContent = it.text;
 						det.appendChild(pre);
-						div.append(kindSpan, det);
-					} else {
-						div.textContent = it.cls === "user" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
-						if (it.cls === "user" && (it.kind === "spoken" || it.kind === "steer")) {
-							const kindTag = document.createElement("span");
-							kindTag.className = "kind-tag";
-							kindTag.textContent = it.kind === "spoken" ? "Spoken" : "steered mid-run";
-							div.prepend(kindTag);
+						const topRow = document.createElement("div");
+						topRow.className = "subagent-report-top";
+						topRow.appendChild(det);
+						const openMsg = openSubagentMessage(it.report.conversationId);
+						if (openMsg) {
+							const openBtn = document.createElement("button");
+							openBtn.type = "button";
+							openBtn.className = "btn btn-sm btn-ghost tool-open-sub";
+							openBtn.textContent = "Open subagent";
+							openBtn.title = `Open the subagent's chat (chat ${it.report.conversationId}). Reopen this chat from the sidebar.`;
+							openBtn.onclick = (ev) => {
+								ev.preventDefault();
+								ev.stopPropagation();
+								sendMsg(openMsg);
+							};
+							topRow.appendChild(openBtn);
 						}
-						div.appendChild(kindSpan);
+						const bodyWrap = document.createElement("div");
+						bodyWrap.className = "kind-body";
+						bodyWrap.appendChild(topRow);
+						div.append(kindSpan, bodyWrap);
+					} else {
+						const bodyWrap = document.createElement("div");
+						bodyWrap.className = "kind-body";
+						if (it.cls === "user") {
+							const msgLabel = document.createElement("div");
+							msgLabel.className = "msg-label";
+							const msgLabelText = document.createElement("span");
+							msgLabelText.className = "msg-label-text";
+							msgLabelText.textContent = it.kind === "steer" ? "You · steered mid-run" : "You";
+							msgLabel.appendChild(msgLabelText);
+							if (it.kind === "spoken") {
+								const kindTag = document.createElement("span");
+								kindTag.className = "kind-tag";
+								kindTag.textContent = "Spoken";
+								msgLabel.appendChild(kindTag);
+							}
+							const msgText = document.createElement("div");
+							msgText.className = "msg-text";
+							msgText.textContent = it.text;
+							bodyWrap.append(msgLabel, msgText);
+						} else {
+							bodyWrap.textContent = it.text ? `${it.label}: ${it.text}` : it.label;
+						}
+						div.append(kindSpan, bodyWrap);
 					}
 				}
 				box.appendChild(div);
@@ -1475,7 +1539,17 @@ function render(entries, conversationId, versions) {
 					const el = document.createElement("div");
 					el.className = "turn-divider";
 					el.id = `turn-${e.id ?? entryIndex}`;
-					el.textContent = headText;
+					const [labelPart, ...metaParts] = headText.split(" · ");
+					const labelEl = document.createElement("span");
+					labelEl.className = "turn-divider-label";
+					labelEl.textContent = labelPart;
+					el.appendChild(labelEl);
+					if (metaParts.length) {
+						const metaEl = document.createElement("span");
+						metaEl.className = "turn-divider-meta";
+						metaEl.textContent = metaParts.join(" · ");
+						el.appendChild(metaEl);
+					}
 					el.dataset.turnLabel = headText;
 					el.dataset.firstLine = turn.firstLine;
 					return el;

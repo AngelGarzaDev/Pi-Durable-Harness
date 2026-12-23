@@ -31,11 +31,18 @@ export function foldBandText(entry) {
 	const range = start && end && start !== end ? `${start}–${end}` : start || end;
 	const count = Array.isArray(d.refs) ? d.refs.length : typeof d.count === "number" ? d.count : null;
 	const tokens = typeof d.sourceTokens === "number" && Number.isFinite(d.sourceTokens) ? Math.round(d.sourceTokens) : null;
-	const parts = ["History folded"];
-	if (range) parts.push(range);
-	if (count !== null) parts.push(count === 1 ? "1 entry" : `${count} entries`);
-	if (tokens !== null) parts.push(`~${tokens} tokens folded`);
-	return parts.join(" · ");
+	const grouped = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+	const metaParts = [];
+	if (range) metaParts.push(range);
+	if (count !== null) metaParts.push(count === 1 ? "1 entry" : `${grouped(count)} entries`);
+	if (tokens !== null) {
+		if (tokens >= 999500) {
+			const m = (tokens / 1e6).toFixed(1).replace(/\.0$/, "");
+			metaParts.push(`~${m}M tokens folded`);
+		} else if (tokens >= 1000) metaParts.push(`~${Math.round(tokens / 1000)}k tokens folded`);
+		else metaParts.push(`~${tokens} tokens folded`);
+	}
+	return { head: "History folded", meta: metaParts.join(" · ") };
 }
 
 // The pill for a transcript entry: a short label plus, where the entry already has a transcript

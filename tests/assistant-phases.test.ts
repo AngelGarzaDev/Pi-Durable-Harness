@@ -18,13 +18,13 @@ test("render() applies the phase class and the Note/Answer role labels", () => {
 });
 
 test("CSS quiets interim text and separates a final reply after tool steps", () => {
-	assert.ok(css.includes(".entry > .assistant.interim { border-left: 2px solid var(--line); padding-left: .8rem; color: var(--text-dim); }"));
-	assert.ok(css.includes(".assistant.interim:first-of-type .role { display: block; margin-bottom: .15rem; color: var(--muted); font-size: var(--fs-xs); letter-spacing: .06em; text-transform: uppercase; }"));
+	assert.ok(css.includes(".entry > .assistant.interim { color: var(--text-dim); }"));
+	assert.ok(css.includes(".kind-note .role { display: inline-block;"), "NOTE label sits inline at the note text start");
 	assert.ok(css.includes(".run + .entry .assistant.final:first-of-type { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; }"));
 });
 
-test("the run summary and steps share the interim left rail", () => {
-	assert.ok(css.includes(".run { margin-top: .6rem; border-left: 2px solid var(--line); padding-left: .8rem; }"));
+test("the run is a framed card, not a left rail", () => {
+	assert.ok(css.includes(".run { margin-top: .6rem; padding: .55rem .8rem .55rem .7rem; }"), "runs are framed cards, not rails");
 	assert.ok(css.includes(".run-steps { display: flex; flex-direction: column; gap: .45rem; margin: .35rem 0 .5rem .45rem; padding-left: .9rem; border-left: 0; }"));
 });
 
@@ -33,7 +33,7 @@ test("final replies keep the hidden role label (base rule retained)", () => {
 });
 
 test("WA-3: answers are raised cards with a visible Answer label; thinking rows are styled", () => {
-	assert.ok(css.includes(".entry > .kind-answer { background: var(--surface);"), "final answers sit on a raised card");
+	assert.ok(css.includes(".entry > .kind-answer .kind-body { background: var(--surface);"), "final answers sit on a raised card");
 	assert.ok(css.includes(".kind-answer .role { display: block;"), "the Answer label overrides the hidden base role on cards");
 	assert.ok(css.includes(".kind-answer .md { color: var(--text); }"), "answer text is full contrast");
 	assert.ok(css.includes(".kind-note { font-size: var(--fs-sm);"), "notes are compact");

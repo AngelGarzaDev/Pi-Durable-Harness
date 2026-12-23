@@ -50,7 +50,7 @@ test("every kind has a colour token and a tint token in app.css", () => {
 		assert.ok(css.includes(`${token}:`), `${token} defined for ${kind}`);
 		assert.ok(css.includes(`${token}-tint:`), `${token}-tint defined for ${kind}`);
 	}
-	assert.match(css, /\.kind-icon \{ position: absolute; left: 0;/, "gutter icon rule exists");
+	assert.match(css, /\.kind-icon \{ position: static; grid-column: 1;/, "gutter icon rule exists");
 	assert.match(css, /details\.tool\.kind-subagent \{ --tool: var\(--k-subagent\); \}/, "subagent rows take the teal token");
 });
 
@@ -81,7 +81,8 @@ test("WA-6: needs-you dock tags, queued tag, spoken/steer kind tags (statics)", 
 	assert.match(app, /needs-you-tag/, "push and question cards carry the Needs you tag");
 	assert.match(app, /tag\.textContent = "Needs you"/, "push cards are tagged Needs you");
 	assert.match(app, /queuedTag\.textContent = "Queued"/, "queued cards carry the Queued tag");
-	assert.match(app, /kindTag\.textContent = it\.kind === "spoken" \? "Spoken" : "steered mid-run"/, "spoken and steered user rows carry kind tags");
+	assert.match(app, /msgLabelText\.textContent = it\.kind === "steer" \? "You · steered mid-run" : "You"/, "steered rows label in the label row");
+	assert.match(app, /kindTag\.textContent = "Spoken"/, "spoken rows carry the Spoken tag in the label row");
 	assert.match(app, /entry\.data\?\.whenBusy === "steer"/, "steer kind is detected defensively from entry data");
 	const css = readFileSync(join(root, "public", "app.css"), "utf8");
 	assert.match(css, /\.card-push\.needs-you, \.card-question\.needs-you \{ border-color: var\(--k-attn\);/, "dock cards use the orange needs-you border");

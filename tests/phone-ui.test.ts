@@ -83,8 +83,9 @@ test("every D8 touch target carries min-height: 44px in the last 760px block", (
 		tallSelectors.includes("#chats button.folder-plus"),
 		"the folder-row .folder-plus buttons (New chat plus and Folder actions) are 44px via .folder-plus",
 	);
-	// 44px exists only inside the last 760px block: the grouped rule + chat-del.
-	assert.equal([...css.matchAll(/min-height:\s*44px/g)].length, 2, "no 44px sizing outside the phone block");
+	// 44px sizing: the grouped rule + chat-del inside the last 760px block, plus the
+	// coarse-pointer Show filter buttons (WA-POLISH item 13: 44px coarse / 36px mouse).
+	assert.equal([...css.matchAll(/min-height:\s*44px/g)].length, 3, "no 44px sizing outside the phone block except the coarse-pointer Show filter");
 });
 
 test("the recorded exceptions carry no 44px sizing in the last 760px block", () => {

@@ -201,7 +201,7 @@ test("WA-4 statics: run head uses the Work line, red failed span and subagent ro
 	const css = readFileSync(join(root, "public", "app.css"), "utf8");
 	assert.ok(css.includes(".run-failed { color: var(--k-error);"), "the failed count is red even collapsed");
 	assert.ok(css.includes(".tool-role-badge {"), "the role badge is styled");
-	assert.ok(css.includes(".run.kind-work { border-left-color: var(--k-work); }"), "the Work block bar is amber");
+	assert.ok(css.includes(".run.kind-work { border: 1px solid color-mix(in srgb, var(--k-work) 28%, transparent); border-left: 3px solid var(--k-work);"), "the Work block bar is amber");
 });
 
 test("WA-FIX statics: the run summary carries the Work icon (gap 2)", () => {
@@ -212,5 +212,5 @@ test("WA-FIX statics: the run summary carries the Work icon (gap 2)", () => {
 	assert.ok(app.includes("head.appendChild(icon)"), "the icon is appended to the run summary");
 	const css = readFileSync(join(root, "public", "app.css"), "utf8");
 	assert.ok(css.includes(".run-summary .kind-icon { position: static;"), "the run icon sits inline in the summary, not in the gutter");
-	assert.ok(css.includes(".run.kind-work { border-left-color: var(--k-work); }"), "the amber left rule stays");
+	assert.ok(css.includes(".run.kind-work { border: 1px solid color-mix(in srgb, var(--k-work) 28%, transparent); border-left: 3px solid var(--k-work);"), "the amber left rule stays");
 });
