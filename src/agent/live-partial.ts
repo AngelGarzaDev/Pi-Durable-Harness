@@ -39,19 +39,23 @@ export function livePartial(docs: Record<string, unknown> | undefined | null): L
 		if (block.type === "text") {
 			blocks.push({ kind: "text", text: typeof block.text === "string" ? block.text : "" });
 		} else if (block.type === "thinking") {
-			if (block.redacted === true) blocks.push({ kind: "thinking", text: "", redacted: true });
-			else {
-				const text = typeof block.thinking === "string" ? block.thinking : typeof block.text === "string" ? block.text : "";
-				blocks.push({ kind: "thinking", text });
-			}
+			const text = typeof block.thinking === "string" ? block.thinking : typeof block.text === "string" ? block.text : "";
+			// Defence-in-depth: providers flag redacted thinking, but the placeholder text itself is never forwarded either way.
+			if (block.redacted === true || text === "[Reasoning redacted]") blocks.push({ kind: "thinking", text: "", redacted: true });
+			else blocks.push({ kind: "thinking", text });
 		} else if (block.type === "redacted_thinking") {
 			blocks.push({ kind: "thinking", text: "", redacted: true });
 		}
 		// toolCall and every other block type are excluded by design (LS-1).
 	}
-	const attempt = typeof gen.attempt === "number" ? gen.attempt : 0;
+	const attempt = typeof gen.attempt === "number" && Number.isFinite(gen.attempt) ? gen.attempt : 0;
+	const taskId = run.taskId;
 	const identity =
-		run.taskId !== undefined && run.taskId !== null ? String(run.taskId) : typeof msg.timestamp === "number" ? `ts${msg.timestamp}` : "run";
+		(typeof taskId === "string" && taskId !== "") || (typeof taskId === "number" && Number.isFinite(taskId))
+			? String(taskId)
+			: typeof msg.timestamp === "number" && Number.isFinite(msg.timestamp)
+				? `ts${msg.timestamp}`
+				: "run";
 	capBlocks(blocks);
 	return { key: `${identity}:${attempt}`, blocks };
 }
@@ -75,7 +79,11 @@ function capBlocks(blocks: LivePartialBlock[]): void {
 			blocks[i] = { ...blocks[i]!, text: "" };
 			i++;
 		} else {
-			blocks[i] = { ...blocks[i]!, text: decoder.decode(bytes.subarray(excess)) };
+			// Advance a mid-character cut to the next UTF-8 boundary so the kept tail decodes
+			// cleanly (no U+FFFD); the total then lands at most a few bytes under the cap, never over.
+			let start = excess;
+			while (start < bytes.length && (bytes[start]! & 0xc0) === 0x80) start++;
+			blocks[i] = { ...blocks[i]!, text: decoder.decode(bytes.subarray(start)) };
 			excess = 0;
 		}
 	}

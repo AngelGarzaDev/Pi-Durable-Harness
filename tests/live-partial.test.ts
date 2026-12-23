@@ -4,7 +4,7 @@
 // LS-2 delta rules rest on; findings are written up in NOTES.md by the lead.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
@@ -67,6 +67,7 @@ test("livePartial: thinking text fallback and redacted normalisation", () => {
 		"redacted thinking forwards empty text, never the placeholder",
 	);
 	assert.deepEqual(livePartial(docs(liveWith([{ type: "redacted_thinking", data: "abc" }])))?.blocks, [{ kind: "thinking", text: "", redacted: true }]);
+	assert.deepEqual(livePartial(docs(liveWith([{ type: "thinking", thinking: "[Reasoning redacted]" }])))?.blocks, [{ kind: "thinking", text: "", redacted: true }], "placeholder text is suppressed even without the flag");
 });
 
 test("livePartial: key is run task + attempt, timestamp fallback, tool-only partial is non-null with no blocks", () => {
@@ -76,6 +77,10 @@ test("livePartial: key is run task + attempt, timestamp fallback, tool-only part
 	const noAttempt = livePartial(docs({ run: { taskId: "t7" }, generation: { message: { content: [] } } }));
 	assert.equal(noAttempt?.key, "t7:0");
 	assert.deepEqual(noAttempt?.blocks, [], "a generation message with no content blocks projects to an empty block list, not null");
+	const emptyTask = livePartial(docs({ run: { taskId: "" }, generation: { attempt: 2, message: { content: [], timestamp: 123 } } }));
+	assert.equal(emptyTask?.key, "ts123:2", "empty-string taskId falls back to timestamp");
+	const nanAttempt = livePartial(docs({ run: { taskId: 42 }, generation: { attempt: Number.NaN, message: { content: [] } } }));
+	assert.equal(nanAttempt?.key, "42:0", "non-finite attempt defaults to 0");
 });
 
 test("livePartial: 64KB cap keeps the tail, preserves block count/order, marks the drop once", () => {
@@ -92,6 +97,30 @@ test("livePartial: 64KB cap keeps the tail, preserves block count/order, marks t
 	assert.ok(single!.blocks[0]!.text.startsWith("…"));
 });
 
+test("livePartial: cap multibyte cuts, exact boundaries, degenerate fields, redacted under cap", () => {
+	// Mid-character cut: 100 ASCII bytes then 3-byte euros; the excess cut lands inside a euro.
+	const euroTail = "a".repeat(100) + "€".repeat(21845);
+	const cappedText = livePartial(docs(liveWith([{ type: "text", text: euroTail }])))?.blocks[0]?.text ?? "";
+	assert.ok(new TextEncoder().encode(cappedText).length <= LIVE_PARTIAL_MAX_BYTES, "multibyte cap never overshoots");
+	assert.ok(!cappedText.includes(String.fromCharCode(0xfffd)), "no replacement chars from a mid-character cut");
+	assert.ok(cappedText.startsWith("…") && cappedText.endsWith("€€"), "ellipsis lead, euro tail kept");
+	// Exact boundaries: MAX-3 bytes pass untouched; exactly MAX drops 3 and gains the 3-byte ellipsis.
+	const atBudget = "a".repeat(LIVE_PARTIAL_MAX_BYTES - 3);
+	assert.equal(livePartial(docs(liveWith([{ type: "text", text: atBudget }])))?.blocks[0]?.text, atBudget, "MAX-3 bytes need no cap");
+	const atMax = livePartial(docs(liveWith([{ type: "text", text: "a".repeat(LIVE_PARTIAL_MAX_BYTES) }])))?.blocks[0]?.text ?? "";
+	assert.equal(new TextEncoder().encode(atMax).length, LIVE_PARTIAL_MAX_BYTES);
+	assert.ok(atMax.startsWith("…") && atMax.endsWith("aaa"), "exactly MAX: 3 dropped, ellipsis added");
+	// Non-record entries skipped; non-string fields degrade to empty/fallback.
+	assert.deepEqual(livePartial(docs(liveWith([null, "junk", { type: "text", text: "x" }])))?.blocks, [{ kind: "text", text: "x" }]);
+	assert.deepEqual(livePartial(docs(liveWith([{ type: "text", text: 42 }, { type: "thinking", thinking: 7, text: "legacy" }, { type: "thinking" }])))?.blocks, [
+		{ kind: "text", text: "" },
+		{ kind: "thinking", text: "legacy" },
+		{ kind: "thinking", text: "" },
+	]);
+	// Redacted flag survives the cap.
+	const redactedCapped = livePartial(docs(liveWith([{ type: "thinking", thinking: "[Reasoning redacted]", redacted: true }, { type: "text", text: "b".repeat(70000) }])));
+	assert.deepEqual(redactedCapped?.blocks[0], { kind: "thinking", text: "", redacted: true });
+});
 test("LS-1 wiring: buildViewPayload attaches live from docs (static pin, server module is private)", () => {
 	const root = join(import.meta.dirname, "..");
 	const server = readFileSync(join(root, "src", "server.ts"), "utf8");
@@ -155,6 +184,7 @@ test("LS-1 faux recording: slow thinking+text partials reach pi.live pre-commit 
 			);
 			assert.ok(turn1.some((s) => s.kinds.includes("thinking")) && turn1.some((s) => s.kinds.includes("text")), "turn1: thinking and text block kinds both observed");
 			assert.equal(Math.max(...turn1.map((s) => s.thinking.length)), thinking1.length, "turn1: thinking completes in the partial");
+			assert.ok(turn1.some((s) => s.text.length > 0 && s.text.length < answer1.length), "turn1: a partial with growing text reached pi.live before commit");
 			// Turn 2: a fresh run/generation must not reuse turn 1's key.
 			const thinking2 = "thinking about the second question and weighing the options with care";
 			const answer2 = "answer two also streamed slowly piece by piece here";
@@ -172,5 +202,6 @@ test("LS-1 faux recording: slow thinking+text partials reach pi.live pre-commit 
 		}
 	} finally {
 		await harness.close(BACKGROUND_CONTEXT);
+		rmSync(dir, { recursive: true, force: true });
 	}
 });
