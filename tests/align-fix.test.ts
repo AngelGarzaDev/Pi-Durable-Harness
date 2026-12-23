@@ -50,11 +50,13 @@ test("ALIGN-FIX item 2: the Work run sits in column 2 on the same grid as messag
 
 test("ALIGN-FIX item 3: a short chat stacks rows at the top instead of stretching them", () => {
 	assert.ok(
-		css.includes("flex-direction: row; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; scroll-behavior: smooth;"),
-		"#transcript pins its lines to the top (align-content/align-items flex-start)",
+		css.includes("display: flex; flex-direction: column; scroll-behavior: smooth;"),
+		"#transcript is column flex (SCROLL-UP-FIX reverted row/wrap): main-axis overflow, short chats stack at the top without stretching",
 	);
 	assert.ok(css.includes("#transcript:empty::before"), "the empty state is still styled");
-	assert.ok(css.includes("#transcript:empty { align-content: stretch; }"), "an empty transcript stretches its single line so the ::before auto margins centre it");
+	assert.ok(!css.includes("#transcript:empty { align-content: stretch; }"), "the row/wrap-era empty stretch rule is gone (column flex centres the ::before via auto margins)");
+	assert.ok(!/#transcript \{[^}]*flex-direction: row/.test(css), "the fragile row/wrap transcript axis stays reverted (#transcript is column flex)");
+	assert.ok(css.includes("#transcript > .entry-pill { width: auto; max-width: none; flex: 0 1 auto; align-self: center; }"), "pills centre via align-self under column flex");
 	assert.ok(css.includes('content: "What are we working on?"; margin: auto;'), "the empty state still centres itself");
 });
 
