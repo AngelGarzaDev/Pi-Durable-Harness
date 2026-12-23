@@ -271,7 +271,7 @@ Found 2026-12-22 by the independent reviewer of `agent/b-subagent-collapse` (fin
 ## (owner) Live thinking and reply text in the work area [x] agent_b agent/b-live-stream — MERGED PR #609 (merge 2164cfb936d1d6ebc17d728c45b883275ce6ff47, pinned 7260132b11a6f740a17131e47e3014c4bd2ed647) — owner ask 2026-12-23: "Implement Live Stream".
 
 - [x] LIVE-STREAM live partial forwarding through the view protocol (LS-1 projection, LS-2 protocol and patch deltas, LS-3 browser live block, LS-4 limits) — Depends: nothing — cards/LIVE-STREAM.md
-- [~] agent_b agent/b-align-fix ALIGN-FIX restore horizontal alignment (live block missing kind-body, Work card outside the icon column, short chats stretched) — Depends: nothing — cards/ALIGN-FIX.md
+- [x] agent_b ALIGN-FIX restore horizontal alignment (live block missing kind-body, Work card outside the icon column, short chats stretched) — Depends: nothing — PR #617 merged e6ecd77cfe69e739050879658318ff9324c161b6 (pinned head 06d6de7b412b24e2771352f0c96817c8a720ae4d, CI test+compose-config success), impl a5fe7872fc465d0faae689b4b472283bd17a1c88 — cards/ALIGN-FIX.md
 
 ## Unable to scroll up to older messages in conversation view (owner bug 2026-12-23) [~] agent_c agent/c-scroll-up-fix
 

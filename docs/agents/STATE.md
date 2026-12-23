@@ -1,13 +1,13 @@
 # STATE
 
-## agent_b (2026-12-23) — ALIGN-FIX implementation IN FLIGHT (branch agent/b-align-fix off origin/main 9b886b9)
+## agent_b (2026-12-23) — ALIGN-FIX CLOSED (PR #617 merged e6ecd77, pinned 06d6de7, CI green)
 
-- Current task: owner "Complete the fix." — docs/agents/cards/ALIGN-FIX.md items 1-3 (live `.kind-body` shared helper first; Work-card two-column layout; `#transcript` flex-start). PLAN line 274 claimed [~] agent_b.
-- Next step: focused re-review of the review fixes (record outcome FIRST in NOTES), then commit/PR/CI/merge/closeout. Reviewer CHANGES-REQUESTED recorded FIRST in NOTES; fixes applied: run-has-error mirrored onto inner details.run (Show-filter co-location), user/other single kind-body (msgLabel/msgText direct, plain holder), #transcript:empty stretch + .run-row margin. Gates post-fix: targeted 161/161 EXIT 0 incl show-filter (align-targeted3.log); full 2374 = 2316/22/36 exact baseline EXTRA/MISSING empty (align-full2.log); node --check EXIT 0.
-- In flight: focused re-review delegate (foreground, fix diff) — record outcome FIRST in NOTES on return.
-- How to run/test: targeted `node --import tsx --test tests/align-fix.test.ts tests/live-view.test.ts tests/live-partial.test.ts tests/view-patch.test.ts tests/view-patch-store.test.ts tests/view-patch-wiring.test.ts tests/kind-tags.test.ts tests/run-view.test.ts tests/messages-ui.test.ts tests/main-area.test.ts tests/phone-ui.test.ts tests/css-tokens.test.ts`; full `npm test` vs 22 baseline (/workspace/durable-web-b/base-fails.txt); typecheck CI-authoritative.
-- Known failures: none new expected.
-- Needs the user: nothing new. (Standing: owner redeploys from main by hand — merges never deploy; prod 8787/8790 untouched.)
+- Done: owner "Complete the fix." — item1 shared kindIconSpan/kindBodyWrap/appendKindIconBody helpers: committed + live builders (thinking + Writing…) now icon column1 + single .kind-body column2 (streaming squeeze gone); item2 renderRun returns div.entry.run-row.kind-work wrapper with details.run as .kind-body on the shared 36px grid (card left edge = note body left edge, frame/tint/amber bar kept, run-has-error co-located for Show filters); item3 superseded mid-flight by agent_c SCROLL-UP-FIX column flex (taken in merge-update #3 CSS resolution — short chats stack at top by construction, pills align-self centre; pins flipped to column form). Independent reviewer CHANGES-REQUESTED (HIGH show-filter split, MEDIUM double kind-body) recorded FIRST in NOTES, fixed, focused re-review APPROVE-WITH-NOTES (recorded first); wrapper pin strengthened. Gates: targeted 161/161 + merged trees 205/205 + 219/219, full 2374=2316/22/36 exact baseline; CI green at pinned 06d6de7; merge e6ecd77 verified ancestor. Merge-update friction: 2× mergeable_state unknown refusals, 600s zero-runs, harness-interrupted poll.
+- Next step: none for this card — closeout docs in this PR; merges never deploy. Screenshot acceptance (desktop+phone before/after) deferred — slot 18788 down when checked; capture when a slot returns.
+- In flight: no delegates running.
+- How to run/test: targeted `node --import tsx --test tests/align-fix.test.ts tests/scroll-follow.test.ts tests/live-view.test.ts tests/run-view.test.ts tests/show-filter.test.ts tests/kind-tags.test.ts tests/messages-ui.test.ts tests/main-area.test.ts tests/phone-ui.test.ts tests/css-tokens.test.ts tests/assistant-phases.test.ts tests/incremental-render.test.ts`; full `npm test` vs 22 baseline (/workspace/durable-web-b/base-fails.txt); typecheck CI-authoritative (local tsgo /proc panic).
+- Known failures: none new (22 container-baseline fails only).
+- Needs the user: nothing new except owner redeploys from main by hand + screenshot pass when a slot is available. (Standing: merges never deploy; prod 8787/8790 untouched.)
 ## agent_a (2026-12-23) — MUTE-PTT-REMOVE in flight (branch agent/a-mute-ptt-remove, rebased onto origin/main 5fb3993)
 ## agent_c (2026-12-23) — SCROLL-UP-FIX CLOSED (PR #618 merged 8ab2478, pinned 45cde72, CI green)
 
