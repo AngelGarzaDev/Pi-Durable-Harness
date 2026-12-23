@@ -17,7 +17,7 @@ import { pairSteps, summarizeRun, formatWorkSummary, diffCounts, tailLines, targ
 import { pillFor } from "./views/event-view.js";
 import { kindClass, kindForAssistantPhase, kindForTool, kindForUser } from "./views/kind-view.js";
 import { kindIcon } from "./views/kind-icons.js";
-import { formatTurnHead, summarizeTurn, turnFirstLine } from "./views/turn-view.js";
+import { formatTurnHead, startsTurn, summarizeTurn, turnFirstLine } from "./views/turn-view.js";
 import { blockSignature, reconcileChildren } from "./block-cache.js";
 import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, delegateReportInfo, runningSubagentText, openSubagentMessage, cancelSubagentMessage, subagentCountsText, SUBAGENT_ICON } from "./views/delegate-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
@@ -1260,22 +1260,34 @@ function render(entries, conversationId, versions) {
 		}
 	};
 	const lists = entries.map((e) => items(e));
-	// WA-2 turn assignment: number user entries in the loaded window; the number is unknown
-	// (null) while earlier history exists beyond the window (appState.hasEarlier).
+	// WA-2 turn assignment: number own requests in the loaded window (startsTurn: user items
+	// of kind you/spoken only, TURN-FIX); the number is unknown (null) while earlier history
+	// exists beyond the window (appState.hasEarlier). Delivered subagent reports and steers
+	// join the current turn instead of starting one, so they get no divider — and therefore
+	// no pinned-bar text and no jump-rail turn tick, both driven only by dividerEls below.
 	const turnOfEntry = new Map();
 	{
 		let turnNumber = appState.hasEarlier ? null : 0;
 		let currentTurn = null;
 		for (let i = 0; i < entries.length; i++) {
 			const e = entries[i];
-			if (e?.kind === "pi.user" && lists[i].some((it) => it.cls === "user")) {
+			const startingItem = lists[i].find((it) => startsTurn(it));
+			if (e?.kind === "pi.user" && startingItem) {
 				if (turnNumber !== null) turnNumber += 1;
 				currentTurn = {
 					number: turnNumber,
-					firstLine: turnFirstLine(lists[i].find((it) => it.cls === "user")?.text ?? ""),
+					firstLine: turnFirstLine(startingItem.text ?? ""),
 					toolItems: [],
 				};
 				turnOfEntry.set(i, currentTurn);
+			} else if (e?.kind === "pi.user" && lists[i].some((it) => it.cls === "user")) {
+				// A subagent report or a steer inside the current turn: no new turn and no
+				// divider. If the window opened before any own request, attach it to an
+				// unnumbered turn (as the hasEarlier case) that is never entered in
+				// turnOfEntry, so it renders no divider; its tool items still count toward
+				// that turn while it is current.
+				if (!currentTurn) currentTurn = { number: null, firstLine: "", toolItems: [] };
+				for (const it of lists[i]) if (it.key) currentTurn.toolItems.push(it);
 			} else if (currentTurn) {
 				for (const it of lists[i]) if (it.key) currentTurn.toolItems.push(it);
 			}
