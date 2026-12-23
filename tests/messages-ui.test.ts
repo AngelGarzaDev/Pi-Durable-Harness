@@ -176,11 +176,17 @@ test("messages-ui PR3-5: opted-in panels send through wsRequester.request (fire-
 	assert.ok(js.includes('sendMsg({ type: "chat.submit"'), "chat-core fire-and-forget sends untouched");
 });
 
-test("WA-3: thinking blocks become collapsed rows; interim is Note, final is Answer", () => {
+test("WA-3: thinking blocks become expanded rows; interim is Note, final is Answer", () => {
 	assert.ok(js.includes('b.type === "thinking"'), "thinking blocks become items");
 	assert.ok(js.includes('b.type === "redacted_thinking"'), "redacted thinking blocks become items");
 	assert.ok(js.includes("Thinking (hidden by the provider)"), "redacted thinking shows the hidden label");
-	assert.ok(js.includes('it.cls === "thinking"'), "the builder renders a collapsed thinking row");
-	assert.ok(js.includes('det.className = "thinking-row"'), "thinking detail is a collapsed details row");
+	assert.ok(js.includes('it.cls === "thinking"'), "the builder renders a thinking row");
+	assert.ok(js.includes('det.className = "thinking-row"'), "thinking detail is a details row");
+	const thinkingAt = js.indexOf('det.className = "thinking-row"');
+	const reportAt = js.indexOf('det.className = "subagent-report-row"');
+	assert.ok(thinkingAt > -1 && reportAt > thinkingAt, "thinking and subagent-report builder branches both present, thinking first");
+	assert.ok(js.slice(thinkingAt, reportAt).includes("det.open = true"), "thinking branch opens its details by default (block appears expanded at step commit)");
+	const reportEnd = js.indexOf("} else {", reportAt);
+	assert.ok(reportEnd > reportAt && !js.slice(reportAt, reportEnd).includes("det.open"), "background report branch never opens its details (only thinking expands)");
 	assert.ok(js.includes('role.textContent = it.phase === "interim" ? "Note" : "Answer";'), "interim reads Note, final reads Answer");
 });
