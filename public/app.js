@@ -56,7 +56,7 @@ import {
 	dockheadEl, dockAnnounceEl, announcedDockKeys, queuedEl, subagentsEl, subagentBannerEl,
 	subagentBannerTextEl, decided, openTools, runOpen, blockCache, viewPatchStore, collapsedKey,
 	expandedKey, chatsEl, splitEl, unreadKey, debugMetricsBox, debugMetricsOut,
-	renderMetrics, input, focusBtn, focusExit, focusDot, convoBtn, pttBtn,
+	renderMetrics, input, focusBtn, focusExit, focusDot, convoBtn,
 	audioMsg, MIC_MAX_MS, CONVO_ADVANCE_DELAY_MS, CONVO_THINKING_GRACE_MS, SPEAK_TIMEOUT_MS, SPEECH_CHUNK_CHARS,
 	SPEECH_CACHE_MAX_CHUNKS, SPEECH_CACHE_MAX_BYTES, notifyBox, notifyBar, notifyAllow, notifyNotNow,
 	MAX_FOLDER_BYTES, attachMenu, newFolder, newMsg, reviewBox,
@@ -3001,7 +3001,7 @@ const player = createPlayer({
 	SPEAK_TIMEOUT_MS, SPEECH_CHUNK_CHARS, SPEECH_CACHE_MAX_CHUNKS, SPEECH_CACHE_MAX_BYTES,
 });
 const capture = createCapture({
-	appState, sendVoiceStt: (audio, mime) => voiceSocket.sendStt(audio, mime), convoBtn, pttBtn, MIC_MAX_MS,
+	appState, sendVoiceStt: (audio, mime) => voiceSocket.sendStt(audio, mime), convoBtn, MIC_MAX_MS,
 	beginTurn: () => voiceSocket.beginTurn(), sendFrame: (kind, turnId, payload) => voiceSocket.sendFrame(kind, turnId, payload),
 	sendTurnEnd: (reason) => voiceSocket.sendControl("turn.end", { reason }), sendTurnStart: () => voiceSocket.sendControl("turn.start"),
 	setVoiceMsg: (text) => conversation.setVoiceMsg(text),
@@ -3022,7 +3022,6 @@ bargeIn = createBargeIn({
 	sendPlaybackResumed: (turnId) => voiceSocket.sendPlaybackResumed(turnId),
 	beginBargeTurn: () => capture.startBargeTurn(),
 	discardBargeTurn: () => capture.discardBargeTurn(),
-	setMutedCapture: (m) => capture.setMuted(m),
 	refreshConvoBtn: (...args) => conversation.refreshConvoBtn(...args),
 	setVoiceMsg: (text) => conversation.setVoiceMsg(text),
 });
@@ -3034,7 +3033,7 @@ conversation = createConversation({
 	invalidateSpeechSequence: player.invalidateSpeechSequence,
 	retirePendingSpeech: player.retirePendingSpeech,
 	startListening: capture.startListening,
-	onBargeInReset: () => { bargeIn?.reset(); muteBtn?.setAttribute("aria-pressed", "false"); }, // reset unmutes capture (review F4): keep the button in sync
+	onBargeInReset: () => { bargeIn?.reset(); },
 });
 const { voiceOn, setVoiceMsg, consumeRetiredSpeech, maybeReadAloud, refreshConvoBtn, exitConversation, settleConversation, armConvoThinkingGrace } = conversation;
 const { stopSpeech, unlockAudio, invalidateSpeechSequence, finishVoiceWait, handleSpeechAudio } = player;
@@ -3151,15 +3150,6 @@ convoBtn.onclick = async () => {
 	const started = await startListening();
 	if (!started) { appState.convoOn = false; appState.convoPhase = "off"; refreshConvoBtn(); }
 };
-const muteBtn = document.getElementById("mute");
-if (muteBtn) {
-	muteBtn.onclick = () => {
-		const m = muteBtn.getAttribute("aria-pressed") !== "true";
-		muteBtn.setAttribute("aria-pressed", String(m));
-		bargeIn?.setMuted(m);
-		setVoiceMsg(m ? "Muted: microphone off, playback held." : "Unmuted.");
-	};
-}
 // File uploads. The server saves each file under a safe name and returns its path in the workspace.
 // A whole folder is limited by its total size, not its file count. Files are still sent one request each.
 function cancelUpload() {

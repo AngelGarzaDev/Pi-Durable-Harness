@@ -17,6 +17,7 @@ const readme = readFileSync(join(import.meta.dirname, "..", "README.md"), "utf8"
 const playerSrc = readFileSync(join(import.meta.dirname, "..", "public", "voice", "player.js"), "utf8");
 const captureSrc = readFileSync(join(import.meta.dirname, "..", "public", "voice", "capture.js"), "utf8");
 const conversationSrc = readFileSync(join(import.meta.dirname, "..", "public", "voice", "conversation.js"), "utf8");
+const bargeInSrc = readFileSync(join(import.meta.dirname, "..", "public", "voice", "barge-in.js"), "utf8");
 const voiceSrc = [src, playerSrc, captureSrc, conversationSrc].join("\n");
 const voiceSources = [src, playerSrc, captureSrc, conversationSrc];
 
@@ -54,6 +55,13 @@ test("Conversation mode replaced #mic and #readaloud: no leftovers, #convo exact
 		assert.doesNotMatch(text, /readAloud/, `no readAloud left in ${label}`);
 	}
 	assert.equal([...html.matchAll(/id="convo"/g)].length, 1, "#convo appears exactly once in index.html");
+	// MUTE-PTT-REMOVE absence pin: the mute/push-to-talk controls and machinery stay gone.
+	assert.doesNotMatch(html, /id="mute"/, "no #mute button in index.html (MUTE-PTT-REMOVE)");
+	assert.doesNotMatch(html, /id="ptt"/, "no #ptt button in index.html (MUTE-PTT-REMOVE)");
+	assert.doesNotMatch(captureSrc, /pdw\.ptt|pttHeld|pttPress|pttRelease|setMuted/, "capture.js has no PTT mode or mute gate (MUTE-PTT-REMOVE)");
+	assert.doesNotMatch(stateJs, /pttBtn/, "state.js exports no pttBtn (MUTE-PTT-REMOVE)");
+	assert.doesNotMatch(bargeInSrc, /setMuted|muteHold|isMuted/, "barge-in.js has no mute state (MUTE-PTT-REMOVE)");
+	assert.doesNotMatch(src, /muteBtn/, "app.js has no muteBtn wiring (MUTE-PTT-REMOVE)");
 	const barStart = html.indexOf('<form id="f"');
 	const convoAt = html.indexOf('id="convo"');
 	assert.ok(barStart >= 0 && convoAt > barStart && convoAt < html.indexOf("</form>", barStart), "#convo sits in the composer bar");
@@ -62,8 +70,10 @@ test("Conversation mode replaced #mic and #readaloud: no leftovers, #convo exact
 });
 
 test("the #convo CSS gate needs both voice services; the old #mic gate rule is gone", () => {
-	// L1 flip (same-strength): the #ptt gate joins the same display:none rule, gated on voice-on.
-	assert.match(css, /html:not\(\.tts-on\)\s+#convo,\s*html:not\(\.stt-on\)\s+#convo,\s*html:not\(\.voice-on\)\s+#ptt,\s*html:not\(\.voice-on\)\s+#mute\s*\{\s*display:\s*none;\s*\}/, "both-gates rule hides #convo unless TTS and STT are both on (#ptt/#mute unless voice is on; B1 review F4)");
+	// MUTE-PTT-REMOVE flip (same-strength): #ptt/#mute buttons and their voice-on gate clauses are gone; both #convo gates remain asserted.
+	assert.match(css, /html:not\(\.tts-on\)\s+#convo,\s*html:not\(\.stt-on\)\s+#convo\s*\{\s*display:\s*none;\s*\}/, "both-gates rule hides #convo unless TTS and STT are both on");
+	assert.doesNotMatch(css, /#ptt\b/, "no #ptt rule remains in app.css (MUTE-PTT-REMOVE)");
+	assert.doesNotMatch(css, /#mute\b/, "no #mute rule remains in app.css (MUTE-PTT-REMOVE)");
 	assert.doesNotMatch(css, /html:not\(\.stt-on\)\s+#mic/, "the old html:not(.stt-on) #mic rule is gone");
 	assert.doesNotMatch(css, /#mic\b/, "no #mic rule remains in app.css");
 });

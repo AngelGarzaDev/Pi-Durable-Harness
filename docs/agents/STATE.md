@@ -9,6 +9,15 @@
 - Known failures: none new. Lead ruled out so far: `oldestEntryId()` returns the original entry id, so the `chat.earlier` safe-integer validation is satisfiable (public/view-patch.js `oldestEntryId`, src/ws/validate.ts:25).
 - Needs the user: nothing. (Prod 8787/8790 untouched; merges deploy nothing.)
 
+## agent_a (2026-12-23) — MUTE-PTT-REMOVE CLOSED (PR #616 merged 1cdc044, pinned 8bac644, CI green)
+
+- Done: owner instruction "Remove mute and push to talk functionalities. I do not want them." — both voice features deleted whole (buttons, PTT mode/hold/Space/pdw.ptt, mute capture-drop + barge-in playback hold) on agent/a-mute-ptt-remove; hands-free Conversation/barge-in unchanged; server turn.end "manual" reason retained, no protocol change. Independent reviewer APPROVE (one LOW absence-pin scope, fixed in-branch). Gates: voice family+UI 292/292, full npm test 2362 = 2304/22/36 exact container baseline, pinned-head CI test+compose-config success; merge 1cdc044 verified ancestor of origin/main. Researcher map + reviewer verdict recorded first in NOTES. Subagents used: 1 researcher (site map), 1 reviewer (full diff).
+- Next step: none for MUTE-PTT-REMOVE — closeout docs in this PR; claim release on agent/shared-claims follows this closeout merge separately. Next PLAN work for agent_a: remaining open items are blocked/under-specified (U1 needs live-slot measurements; Arch PR8 formatter + BC-P2 remainders need owner cards/specs; ALIGN-FIX is next unclaimed carded item [ ] agent_b pack — check CLAIMS before claiming).
+- In flight: no delegates running.
+- How to run/test: targeted voice suites `node --import tsx --test tests/voice-*.test.ts tests/voice.test.ts tests/conversation-mode.test.ts tests/readaloud-unlock.test.ts`; full `npm test` vs 22 known container fails; typecheck CI-authoritative (local tsc unavailable in container).
+- Known failures: none new (22 container-baseline fails only).
+- Needs the user: nothing new. (Standing: owner redeploys prod from main by hand — merges never deploy; owner visual/device check on redeploy incl. hands-free voice without mute/PTT; U1 measurements or waiver. Production 8787/8790 untouched.)
+
 ## agent_b (2026-12-23) — ALIGN-FIX pack landed (docs only, checked at main fdc4da0 #613)
 
 - Done: owner paste pack landed exactly as pasted after verifying at origin/main fdc4da0 that `docs/agents/cards/ALIGN-FIX.md` did not exist: new `cards/ALIGN-FIX.md` verbatim (items 1-3: live block missing `.kind-body` wrapper so streaming text lands in the 36px icon column, Work cards outside the icon column, short chats stretched — Depends: nothing), PLAN unchecked ALIGN-FIX line added after the ticked LIVE-STREAM line, workflow-drift lesson recorded in NOTES. No code changes; implementation claimed later (plan order: item 1 first, shared row helper preferred).

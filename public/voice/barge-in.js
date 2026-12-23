@@ -9,7 +9,7 @@
 // injected deps so the state machine unit-tests with fakes.
 
 export function createBargeIn(deps) {
-	const { appState, pausePlayback, resumePlayback, clearPlayback, sendPlaybackPaused, sendPlaybackResumed, beginBargeTurn, discardBargeTurn, setMutedCapture, refreshConvoBtn, setVoiceMsg } = deps;
+	const { appState, pausePlayback, resumePlayback, clearPlayback, sendPlaybackPaused, sendPlaybackResumed, beginBargeTurn, discardBargeTurn, refreshConvoBtn, setVoiceMsg } = deps;
 	const setTimeoutFn = deps.setTimeoutFn ?? ((fn, ms) => setTimeout(fn, ms));
 	const clearTimeoutFn = deps.clearTimeoutFn ?? ((id) => clearTimeout(id));
 	const TIMEOUT_MS = deps.timeoutMs ?? 2000;
@@ -17,8 +17,6 @@ export function createBargeIn(deps) {
 	let pausedTurnId = null;
 	let playedCount = 0; // page-local played samples at pause time (D-B1-2)
 	let timer = null;
-	let muted = false;
-	let muteHold = false; // playback held by mute (local only, no protocol sends)
 
 	function disarm() {
 		if (timer !== null) { try { clearTimeoutFn(timer); } catch { /* already fired */ } timer = null; }
@@ -29,12 +27,8 @@ export function createBargeIn(deps) {
 		mode = "idle";
 		pausedTurnId = null;
 		playedCount = 0;
-		if (muted) {
-			muteHold = true; // the decision says resume, but mute wins (D-B1-5, review F2): stay held until unmute, and send no playback.resumed (nothing resumed)
-		} else {
-			resumePlayback?.();
-			if (typeof turnId === "number") sendPlaybackResumed?.(turnId);
-		}
+		resumePlayback?.();
+		if (typeof turnId === "number") sendPlaybackResumed?.(turnId);
 		discardBargeTurn?.(); // the tentative barge turn is abandoned locally (mirrors the misfire path)
 		refreshConvoBtn?.();
 	}
@@ -46,7 +40,7 @@ export function createBargeIn(deps) {
 	}
 
 	function handleSpeechStart() {
-		if (!appState?.convoOn || muted || mode !== "idle") return false;
+		if (!appState?.convoOn || mode !== "idle") return false;
 		const counted = pausePlayback?.();
 		if (!counted) return false; // nothing actually playing (e.g. speak-waiting): not a barge-in
 		pausedTurnId = typeof counted.turnId === "number" ? counted.turnId : null;
@@ -81,30 +75,16 @@ export function createBargeIn(deps) {
 		return false;
 	}
 
-	function setMuted(m) {
-		muted = !!m;
-		setMutedCapture?.(muted);
-		if (muted) {
-			if (mode === "idle" && !muteHold && pausePlayback?.()) muteHold = true; // hold playback position, local only
-		} else if (muteHold) {
-			muteHold = false;
-			if (mode === "idle") resumePlayback?.(); // never resume over a pending barge-in decision
-		}
-		return muted;
-	}
-
-	function reset() { // conversation exit: pending decision + mute hold die with the conversation
+	function reset() { // conversation exit: pending decision dies with the conversation
 		disarm();
 		mode = "idle";
 		pausedTurnId = null;
 		playedCount = 0;
-		muteHold = false;
-		if (muted) { muted = false; setMutedCapture?.(false); } // mute must not leak into the next conversation (review F4)
 	}
 
 	function getState() {
-		return { mode, muted, muteHold, pausedTurnId, playedCount };
+		return { mode, pausedTurnId, playedCount };
 	}
 
-	return { handleSpeechStart, handleInterrupt, setMuted, isMuted: () => muted, reset, getState };
+	return { handleSpeechStart, handleInterrupt, reset, getState };
 }
