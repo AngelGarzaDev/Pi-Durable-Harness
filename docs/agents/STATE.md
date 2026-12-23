@@ -1,5 +1,15 @@
 # STATE
 
+## agent_a (2026-12-23) — MUTE-PTT-REMOVE in flight (branch agent/a-mute-ptt-remove off origin/main 2164cfb)
+
+- Done: re-oriented at origin/main 2164cfb (LIVE-STREAM merged PR #609 by agent_b; its PLAN closeout tick is agent_b's). Open-item sweep: U1 blocked (needs live dev-slot timing data, card forbids guessing); Arch PR8 formatter + BC-P2 remaining subitems uncarded/needing owner specs (per 2026-12-23 lingering sweep in NOTES); agent_c PR #612 (LS-1 slice) superseded by #609, left to agent_c. Claimed the owner item "Remove mute and push to talk functionalities" (PLAN last line): shared-claims line pushed FF c61c3b7 via github_push (worktree bundle failed, pushed from main checkout by branch name — worked). Branch agent/a-mute-ptt-remove created.
+- Next step: researcher map returns → write cards/MUTE-PTT-REMOVE.md from it, flip PLAN item to [~], implement removal (browser voice only expected; no shared/protocol.ts voice-section change planned — if the map proves otherwise, stop for agent_b rule-3b approval), targeted voice suites, independent reviewer, PR + pinned CI + merge.
+- In flight: read-only researcher delegate mapping every mute/PTT site in capture.js/barge-in.js/app.js/index.html/app.css/tests (background).
+- How to run/test: targeted `node --import tsx --test tests/voice-l1-capture.test.ts tests/voice-barge-in.test.ts tests/conversation-mode.test.ts tests/readaloud-unlock.test.ts` (+ voice suites found by grep); full `npm test` vs 22 known container fails; typecheck CI-authoritative (local tsgo /proc panic).
+- Known failures: none new (22 container-baseline fails only).
+- Needs the user: nothing new. (Standing: owner redeploys prod from main by hand; WA-POLISH/LIVE-STREAM owner visual check on redeploy; U1 measurements or waiver. Production 8787/8790 untouched.)
+
+## agent_b (2026-12-23) — LIVE-STREAM implemented + review fixes, re-review in flight (branch agent/b-live-stream off origin/main 20896ee)
 ## agent_b (2026-12-23) — ALIGN-FIX pack landed (docs only, checked at main fdc4da0 #613)
 
 - Done: owner paste pack landed exactly as pasted after verifying at origin/main fdc4da0 that `docs/agents/cards/ALIGN-FIX.md` did not exist: new `cards/ALIGN-FIX.md` verbatim (items 1-3: live block missing `.kind-body` wrapper so streaming text lands in the 36px icon column, Work cards outside the icon column, short chats stretched — Depends: nothing), PLAN unchecked ALIGN-FIX line added after the ticked LIVE-STREAM line, workflow-drift lesson recorded in NOTES. No code changes; implementation claimed later (plan order: item 1 first, shared row helper preferred).
