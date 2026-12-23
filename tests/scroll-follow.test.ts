@@ -123,4 +123,15 @@ test("app.js wires the load-earlier path (scroll listener, request, handler arm)
 	assert.match(app, /prependEarlier\(msg\.entries, appState\.earlierGeneration\)/);
 	assert.match(app, /dupPage/);
 	assert.match(app, /any in-flight earlier page is stale/);
+	// SCROLL-HISTORY-FIX: parked-at-top readers get no scroll events, so the
+	// discard, full-baseline, window-drop and short-page paths re-trigger the
+	// load themselves; a late page is applied instead of dropped (guard+dedupe
+	// in the handler make it safe). The no-change return never re-triggers.
+	assert.match(app, /msg\.type !== "view-earlier" && wsRequester\.consumeLate\(msg\.requestId\)/);
+	assert.match(app, /const wasLoadingEarlier = appState\.earlierLoading/);
+	assert.match(app, /if \(!wasLoadingEarlier\) maybeLoadEarlier\(\)/);
+	assert.match(app, /const droppedFront = Array\.isArray\(msg\.droppedIds\)/);
+	assert.match(app, /if \(droppedFront\) maybeLoadEarlier\(\)/);
+	assert.match(app, /earlierGeneration !== viewPatchStore\.generation\(\)\) \{[\s\S]{0,400}maybeLoadEarlier\(\)/);
+	assert.match(app, /appState\.lastTop = out\.scrollTop;[\s\S]{0,300}chain the next page/);
 });

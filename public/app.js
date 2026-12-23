@@ -2372,6 +2372,7 @@ function onViewMessage(msg) {
 	// Reviewer M1 (load-earlier race): a full view rebaselines the store, so
 	// any in-flight earlier page is stale — clear the loading flag here too;
 	// prependEarlier's generation guard refuses the late page if it lands.
+	const wasLoadingEarlier = appState.earlierLoading;
 	appState.earlierLoading = false;
 	// Arch E2: a full view rebaselines the patch store at msg.seq; renders use the store's
 	// reconstructed entries (deep-equal to msg.view.entries).
@@ -2383,6 +2384,12 @@ function onViewMessage(msg) {
 	appState.hasEarlier = msg.view?.before !== undefined && msg.view?.before !== null;
 	renderViewEntries(applied.entries, msg.conversationId, applied.versions);
 	applyViewFields(msg, applied.entries);
+	// SCROLL-HISTORY-FIX: a reader parked near the top gets no scroll events from
+	// wheeling up, so a full view that (re)baselined hasEarlier must re-trigger
+	// the load itself — unless a page was already in flight (wasLoadingEarlier):
+	// overwriting earlierGeneration here would defeat the M1 guard when that
+	// in-flight reply lands; its handler re-triggers after the discard.
+	if (!wasLoadingEarlier) maybeLoadEarlier();
 }
 function renderViewEntries(entries, conversationId, versions) {
 	const renderStartedAt = performance.now();
@@ -2457,9 +2464,13 @@ function onViewPatchMessage(msg) {
 	// PLAN LE2: a patch that dropped window-front entries retained them in the
 	// held-earlier segment, so earlier entries exist above the window again
 	// even if the last full view started at the transcript beginning.
-	if (Array.isArray(msg.droppedIds) && msg.droppedIds.length) appState.hasEarlier = true;
+	const droppedFront = Array.isArray(msg.droppedIds) && msg.droppedIds.length > 0;
+	if (droppedFront) appState.hasEarlier = true;
 	if (applied.changed || applied.liveChanged) renderViewEntries(applied.entries, msg.conversationId, applied.versions);
 	applyViewFields(msg, applied.entries);
+	// SCROLL-HISTORY-FIX: window-front entries dropped into the held segment
+	// while the reader is parked near the top produce no scroll event; page now.
+	if (droppedFront) maybeLoadEarlier();
 }
 // PLAN LE2: one backward page (ascending) prepended to the held segment. The
 // render restores the old pixel top (follow is false while scrolled up), then
@@ -2468,12 +2479,18 @@ function onViewPatchMessage(msg) {
 // re-requesting the same page when the server says nothing new was added.
 function onViewEarlierMessage(msg) {
 	if (msg.conversationId !== appState.viewConvId) return;
+	// SCROLL-HISTORY-FIX: this handler owns the loading flag from here (the
+	// reply arrived); clear it directly instead of relying only on the
+	// wsRequester settle clearing it on a microtask.
+	appState.earlierLoading = false;
 	// Reviewer M1: a page fetched against an older baseline (a full resync
 	// landed while the scan was in flight) must not prepend below the new
 	// window — it would leave a silent gap. Ignore it without touching
 	// hasEarlier; the full view that rebaselined us recomputed that flag.
 	if (appState.earlierGeneration !== undefined && appState.earlierGeneration !== viewPatchStore.generation()) {
-		appState.earlierLoading = false;
+		// Discarded against the new baseline: retry immediately against it —
+		// a reader parked at the top gets no scroll event to retry from.
+		maybeLoadEarlier();
 		return;
 	}
 	const prevHeight = out.scrollHeight;
@@ -2491,6 +2508,11 @@ function onViewEarlierMessage(msg) {
 	renderViewEntries(applied.entries, msg.conversationId);
 	out.scrollTo({ top: anchoredScrollTop(out.scrollTop, out.scrollHeight - prevHeight), behavior: "instant" });
 	appState.lastTop = out.scrollTop;
+	// SCROLL-HISTORY-FIX: chain the next page when a short page leaves the
+	// reader still near the top (the anchor jump may not fire a scroll event
+	// if the height delta is zero); a no-change page returns above without
+	// reaching here, so this cannot loop on duplicates.
+	maybeLoadEarlier();
 }
 function onResultKind(msg) {
 	// Arch F PR3-4: kind preserves the deleted answer-result/push-result/api-key-error
@@ -2868,7 +2890,10 @@ function handleMessage(e) {
 	// Arch F PR3-2/PR3-5: a stamped reply settles its pending panel promise (see the
 	// sendMsg comment for the removed registry); per-type routing below is unchanged.
 	wsRequester.settle(msg);
-	if (wsRequester.consumeLate(msg.requestId)) return; // late reply to a timed-out request: the timeout rejection already reported it; do not toast a second time
+	// SCROLL-HISTORY-FIX: a late view-earlier page is exempt from the drop — it
+	// carries data, not a toast, and onViewEarlierMessage generation guard +
+	// dedupe make applying it safe; dropping it stranded top-parked readers.
+	if (msg.type !== "view-earlier" && wsRequester.consumeLate(msg.requestId)) return; // late reply to a timed-out request: the timeout rejection already reported it; do not toast a second time
 	if (msg.type === "result" && msg.kind) { onResultKind(msg); return; }
 	if ((msg.type === "result" || msg.type === "error") && appState.retiredTtsGen !== null && appState.retiredTtsGen === appState.ttsGen) { onResultErrorRetired(msg); return; }
 	if ((msg.type === "result" || msg.type === "error") && appState.sttPending) { onResultErrorStt(msg); return; }
