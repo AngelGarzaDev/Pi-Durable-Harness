@@ -4,7 +4,7 @@
 
 - Current task: WA-POLISH (docs/agents/cards/WA-POLISH.md) — match the work area to the mockup, 13 style/layout items; WA-1..WA-7/WA-FIX behavior stays. Owner for-later mute/push-to-talk removal is recorded in PLAN only, NOT this card.
 - Next step: baseline targeted suites, then implement item 3 (one 36px gutter grid) first, then items 1,2,4-13 updating pinning tests same-strength; independent reviewer before merge; PR pinned-head CI; closeout ticks PLAN, sets this block CLOSED, releases claim.
-- In flight: no delegates running (recon done by lead in code).
+- In flight: independent reviewer delegate on the full diff vs 1445d5f (impl edc2690; targeted3 132/132, full2 2284 pass/22 baseline fails/36 skipped, contrast all >=4.5:1). Verdict will be recorded first in NOTES on return; then PR pinned-head CI, merge, closeout, claim release.
 - How to run/test: targeted `node --import tsx --test tests/kind-tags.test.ts tests/turn-view.test.ts tests/show-filter.test.ts tests/event-view.test.ts tests/run-view.test.ts tests/messages-ui.test.ts tests/dock-ui.test.ts tests/phone-ui.test.ts tests/a11y-ui.test.ts tests/css-tokens.test.ts tests/assistant-phases.test.ts tests/delegate-view.test.ts`; full `npm test` vs 22 known container fails; typecheck CI-authoritative (local tsgo unavailable).
 - Known failures: none new yet.
 - Needs the user: nothing for this card. (Standing: owner redeploys prod from main by hand incl. EGRESS_ALLOW_CIDRS=192.168.1.10/32; voice QA/U1 legs or waivers. Production 8787/8790 untouched; merges never deploy.)
