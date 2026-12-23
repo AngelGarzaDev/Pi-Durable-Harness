@@ -81,7 +81,7 @@ test("show filter and jump rail are wired end to end (statics)", () => {
 	assert.match(app, /writeShowMode\(localStorage, showFilterChatId/, "choosing a mode persists it per chat");
 	assert.match(app, /renderJumpRail\(ordered, dividerEls\)/, "the rail refreshes after every render");
 	assert.match(app, /run-has-error/, "runs with failed steps are marked for Problems mode");
-	assert.match(css, /#transcript\.show-conversation :is\(\.kind-work:not\(\.run-has-error\), \.kind-thinking, \.kind-note, \.kind-event, \.kind-subagent, \.kind-fold\) \{ display: none; \}/, "Conversation hides work/thinking/notes/events/subagents/folds by class only (failed runs stay visible)");
+	assert.match(css, /#transcript\.show-conversation :is\(\.kind-work, \.kind-thinking, \.kind-note, \.kind-event, \.kind-subagent, \.kind-fold\) \{ display: none; \}/, "Conversation hides work/thinking/notes/events/subagents/folds by class (failed runs hidden too; Problems keeps them)");
 	assert.match(css, /#transcript\.show-problems \.kind-work:not\(\.run-has-error\) \{ display: none; \}/, "Problems keeps only runs with failed steps");
 	assert.match(css, /#transcript\.show-problems \.kind-event:not\(\.pill-fail\) \{ display: none; \}/, "Problems keeps failed review/turn-limit pills");
 	assert.match(css, /#jumbrail \{ display: none; \}/, "the rail is hidden at phone width (inside the existing last 760px block)");
