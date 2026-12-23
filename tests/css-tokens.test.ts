@@ -82,7 +82,6 @@ test("cascade order: media/override rules follow their equal-specificity bases (
 		// Working spinners have no reduced-motion override since SPIN1 (2026-12-19, owner bug): their spin is pinned in working-view.test.ts; the stops below still follow their bases.
 		[".chat-attention-dot, .folder-attention-dot { animation: none; }", ".chat-attention-dot { flex:"],
 		[".folder-attention-dot { animation: none; }", ".folder-attention-dot { flex:"],
-		["@media (prefers-reduced-motion: reduce) { .focus-dot { animation: none; } }", ".focus-dot { flex:"],
 		["@media (hover: none) { .entry-actions { opacity: .7; }", ".entry-actions { display: flex;"],
 		["@media (hover: none) { .codewrap .copy { opacity: .7; } }", ".codewrap .copy { position: absolute"],
 		["#chatpanel select, #instrtext, #schedtext, dialog textarea { font-size: var(--fs-base); }", "#chatpanel select { max-width"],

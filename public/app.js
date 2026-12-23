@@ -42,7 +42,6 @@ import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from 
 import { LAST_CHAT_KEY, lastChatDecision } from "./last-chat.js";
 import { normalizeShowMode, readShowMode, showFilterClass, writeShowMode } from "./views/show-filter.js";
 import { jumpTicks, tickClass } from "./views/jump-rail.js";
-import { FOCUS_KEY, parseFocusMode, backgroundWaitingCount, escapeExitsFocus } from "./views/focus-view.js";
 import { agentsCountText } from "./agents-count.js";
 import { attachCodeSelection } from "./code-selection.js";
 import {
@@ -56,7 +55,7 @@ import {
 	dockheadEl, dockAnnounceEl, announcedDockKeys, queuedEl, subagentsEl, subagentBannerEl,
 	subagentBannerTextEl, decided, openTools, runOpen, blockCache, viewPatchStore, collapsedKey,
 	expandedKey, chatsEl, splitEl, unreadKey, debugMetricsBox, debugMetricsOut,
-	renderMetrics, input, focusBtn, focusExit, focusDot, convoBtn,
+	renderMetrics, input, convoBtn,
 	audioMsg, MIC_MAX_MS, CONVO_ADVANCE_DELAY_MS, CONVO_THINKING_GRACE_MS, SPEAK_TIMEOUT_MS, SPEECH_CHUNK_CHARS,
 	SPEECH_CACHE_MAX_CHUNKS, SPEECH_CACHE_MAX_BYTES, notifyBox, notifyBar, notifyAllow, notifyNotNow,
 	MAX_FOLDER_BYTES, attachMenu, newFolder, newMsg, reviewBox,
@@ -152,14 +151,12 @@ function setStatus(state, label = state === "ok" ? "connected" : state === "erro
 	brandDot.dataset.state = status.dataset.state;
 	brandDot.title = label;
 }
-// Chat panel drawer (Phase 4): a body-level aside after #main, outside #top, so focus mode (which
-// hides #top) never leaves it stranded — entering focus mode closes it instead (applyFocusMode).
-// Defined here, before the focus-mode wiring below, so the on-load applyFocusMode(savedFocusMode,
-// false) call can close it without hitting a temporal-dead-zone const. The model chip, context ring,
-// elapsed timer, Usage tab and branch/delete footer are wired from these elements below.
+// Chat panel drawer (Phase 4): a body-level aside after #main, outside #top. Defined here so the
+// panel wiring below can use it without hitting a temporal-dead-zone const. The model chip, context
+// ring, elapsed timer, Usage tab and branch/delete footer are wired from these elements below.
 // Chats drawer (Phase 7 Card 7B): #chats doubles as a phone-only drawer. phoneMq is the single
 // viewport helper, used only where JS must know the width (drawer guard, rail + splitter bypass,
-// Ctrl+K). Declared here so the load-time focus/rail wiring below can use the drawer safely.
+// Ctrl+K). Declared here so the load-time rail wiring below can use the drawer safely.
 ringFillEl.setAttribute("pathLength", "1");
 function setChatTab(name) {
 	const active = tabButtons.some((b) => b.dataset.chattab === name) ? name : "options";
@@ -1993,7 +1990,6 @@ function renderChats(chats, granted, pinned) {
 				chatList.appendChild(btn);
 			}
 		}
-		updateFocusDot();
 		restoreListFocus();
 		return;
 	}
@@ -2298,8 +2294,6 @@ function renderChats(chats, granted, pinned) {
 			}
 		}
 	}
-	// Focus mode hides this sidebar, so its waiting count rides on the exit-focus button instead.
-	updateFocusDot();
 	restoreListFocus();
 }
 
@@ -2906,38 +2900,13 @@ document.getElementById("f").onsubmit = (e) => {
 };
 document.getElementById("steer").onclick = () => send("steer");
 
-// Focus mode (single chat): hide the chats bar, splitter and header and widen the transcript
-// column (CSS under body.focus-mode in index.html) — just transcript, composer and stats, like
-// Pi in a fullscreen terminal. This browser only (public/focus-view.js), restored on load;
-// toggled by the Focus button, Ctrl+. anywhere, or Esc when nothing that owns Esc has focus.
-// Exiting returns focus to the composer.
-function updateFocusDot() {
-	const waiting = backgroundWaitingCount(appState.attentionById, appState.openId);
-	if (focusDot) focusDot.hidden = waiting === 0;
-	if (focusExit) focusExit.setAttribute("aria-label", waiting > 0 ? `Exit focus mode. ${waiting} background chat${waiting === 1 ? " is" : "s are"} waiting for your input.` : "Exit focus mode");
-}
-function applyFocusMode(on, save = true) {
-	if (on) { closeChatPanel(false); closeChatsDrawer(false); }
-	appState.focusMode = on;
-	document.body.classList.toggle("focus-mode", on);
-	focusBtn.setAttribute("aria-pressed", String(on));
-	focusExit.hidden = !on;
-	updateFocusDot();
-	if (save) {
-		try { localStorage.setItem(FOCUS_KEY, on ? "1" : "0"); } catch { /* storage may be blocked; focus still applies this session */ }
-	}
-	if (!on) input.focus();
-}
-focusBtn.onclick = () => applyFocusMode(true);
-focusExit.onclick = () => applyFocusMode(false);
 document.addEventListener("keydown", (e) => {
 	// An open attach menu owns Escape (its handler below closes it); do not also close the drawer/panel.
 	if (e.key === "Escape" && !attachMenu.hidden) return;
 	const dialogOpen = !!document.querySelector("dialog[open]");
-	// An open chat panel owns Esc and Ctrl+. first: Esc closes it and returns focus to its button
-	// without exiting focus mode, and Ctrl+. while it is open closes the panel only (a second
-	// Ctrl+. then toggles focus mode). An open dialog (e.g. Folder settings opened from the panel)
-	// keeps priority, as before, so neither key reaches the panel behind it.
+	// An open chat panel owns Esc first: Esc closes it and returns focus to its button. An open
+	// dialog (e.g. Folder settings opened from the panel) keeps priority, as before, so Esc does
+	// not reach the panel behind it.
 	if (!dialogOpen && !panelEl.hidden && e.key === "Escape") {
 		e.preventDefault();
 		closeChatPanel(true);
@@ -2948,16 +2917,8 @@ document.addEventListener("keydown", (e) => {
 		closeChatsDrawer(true);
 		return;
 	}
-	if (e.key === "." && e.ctrlKey && !e.altKey && !e.metaKey) {
-		if (!dialogOpen) {
-			e.preventDefault();
-			if (!panelEl.hidden) closeChatPanel(true);
-			else applyFocusMode(!appState.focusMode);
-		}
-		return;
-	}
 	if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "k") {
-		if (!dialogOpen && !appState.focusMode) {
+		if (!dialogOpen) {
 			e.preventDefault();
 			if (appState.railOn) applyRail(false);
 			if (phoneMq.matches) openChatsDrawer();
@@ -2966,10 +2927,7 @@ document.addEventListener("keydown", (e) => {
 		}
 		return;
 	}
-	if (appState.focusMode && escapeExitsFocus({ key: e.key, tagName: document.activeElement?.tagName, contentEditable: (/** @type {HTMLElement | null} */ (document.activeElement))?.isContentEditable, dialogOpen })) applyFocusMode(false);
 });
-try { appState.savedFocusMode = parseFocusMode(localStorage.getItem(FOCUS_KEY)); } catch { appState.savedFocusMode = false; }
-applyFocusMode(appState.savedFocusMode, false);
 
 // Voice (audio.cpp via the app server). Audio is not stored: a clip is sent and its text goes into the input box for
 // checking, replies are spoken on request, or — with Conversation on — in a loop: listen, transcribe, send,
@@ -3267,8 +3225,7 @@ document.getElementById("attachdirpick").onchange = async (e) => {
 };
 // Restore the rail preference on load (default expanded). This runs here rather than right after the
 // initial setChatWidth call above because applyRail re-renders via renderChats, which reads newFolder
-// (declared just above) and the focus-mode elements — all still in their temporal dead zone at the
-// width code. lastChats is still empty here, so this first rail render is an empty list.
+// (declared just above) — still in its temporal dead zone at the width code. lastChats is still empty here, so this first rail render is an empty list.
 try { appState.savedRail = parseRail(localStorage.getItem(RAIL_KEY)); } catch { appState.savedRail = false; }
 applyRail(appState.savedRail, false);
 document.getElementById("new").onclick = async () => {
@@ -3401,7 +3358,7 @@ function showReview(r) {
 }
 // Chat options popover replaced by the chat panel drawer: a click outside the panel closes it
 // (the panel button toggles it separately, and its contains check here keeps that click from
-// re-closing it). Escape is handled first in the focus-mode keydown handler above.
+// re-closing it). Escape is handled first in the global keydown handler above.
 document.addEventListener("click", (e) => {
 	if (!panelEl.hidden && !panelEl.contains(/** @type {Node} */ (e.target)) && !panelBtn.contains(/** @type {Node} */ (e.target)) && !modelChipEl.contains(/** @type {Node} */ (e.target)) && !ctxRingEl.contains(/** @type {Node} */ (e.target)) && !(e.target instanceof Element && e.target.closest("dialog"))) closeChatPanel(false);
 	if (document.body.classList.contains("chats-open") && !chatsEl.contains(/** @type {Node} */ (e.target)) && e.target !== chatsBtn && !chatsBtn.contains(/** @type {Node} */ (e.target)) && !(e.target instanceof Element && e.target.closest("dialog"))) closeChatsDrawer(false);
