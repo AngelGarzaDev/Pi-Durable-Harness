@@ -95,6 +95,9 @@ test("app.js follow jump is instant and the transcript scroller is column flex (
 	// assignment animated to the bottom on every ~100ms live render and ate upward scrolls.
 	assert.match(app, /out\.scrollTo\(\{ top: out\.scrollHeight, behavior: "instant" \}\)/);
 	assert.doesNotMatch(app, /out\.scrollTop = out\.scrollHeight/);
+	// Reviewer MEDIUM: the deferred layout re-measure must sync the up-scroll baseline, or a
+	// resize/collapse clamp landing after the rAF reads as scrolling up.
+	assert.match(app, /appState\.follow = followAfterResize\([\s\S]*?appState\.lastTop = out\.scrollTop/);
 	const css = readFileSync(join(root, "public/app.css"), "utf8");
 	// Vertical overflow must ride the flex main axis (column), not fragile cross-axis wrapped lines.
 	assert.match(css, /#transcript \{[^}]*flex-direction: column/);

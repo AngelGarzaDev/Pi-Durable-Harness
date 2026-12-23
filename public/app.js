@@ -980,7 +980,9 @@ out.addEventListener("scroll", () => {
 function refollowAfterLayout() {
 	// Defer to after paint: the capture-phase toggle listener runs before the row's own
 	// handler paints the expanded body, so a synchronous read measures the pre-toggle height.
-	requestAnimationFrame(() => { appState.follow = followAfterResize(appState.follow, { scrollTop: out.scrollTop, clientHeight: out.clientHeight, scrollHeight: out.scrollHeight }); });
+	// SCROLL-UP-FIX reviewer MEDIUM: sync lastTop here too, so a layout-clamp scroll event landing
+	// after this rAF is not misread as upward intent by the up-first follow rule.
+	requestAnimationFrame(() => { appState.follow = followAfterResize(appState.follow, { scrollTop: out.scrollTop, clientHeight: out.clientHeight, scrollHeight: out.scrollHeight }); appState.lastTop = out.scrollTop; });
 }
 window.addEventListener("resize", refollowAfterLayout);
 out.addEventListener("toggle", refollowAfterLayout, true); // toggle does not bubble; capture sees details toggles in the transcript
