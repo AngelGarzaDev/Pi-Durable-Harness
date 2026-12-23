@@ -136,10 +136,10 @@
 ## agent_c (2026-12-23) — TURN-FIX in flight on agent/c-turn-fix (off origin/main a1f2f55, incl. checked main 6f8a640)
 
 - Current task: paste-pack card TURN-FIX (docs/agents/cards/TURN-FIX.md): only your own messages (kind you/spoken) start a turn; delivered subagent reports (kind subagent) and steers join the current turn — no divider, number, pinned-bar text or rail tick for them. Card + PLAN line added verbatim from the pack, then claimed here.
-- Next step: implement startsTurn(item) in public/views/turn-view.js, use it in render() turn assignment in public/app.js, add tests in tests/turn-view.test.ts; targeted + full gate vs 22 known container fails; independent reviewer; PR, pinned CI, merge.
-- In flight: no delegates running yet (independent reviewer to be delegated before merge).
+- Next step: independent reviewer on the full branch diff, fix confirmed findings, then push, PR, pinned CI, merge at pinned head, tick PLAN in closeout.
+- In flight: independent reviewer delegate on the full branch diff (agent/c-turn-fix @ 83459ca). Implemented: startsTurn(item) in public/views/turn-view.js (kind you/spoken user items only), render() assignment in public/app.js uses it — subagent reports/steers join the current turn (unnumbered orphan turn, never in turnOfEntry, when the window opens on one), so no divider/pinned-bar/rail tick for them; tests in tests/turn-view.test.ts.
 - How to run/test: targeted `node --import tsx --test tests/turn-view.test.ts tests/kind-tags.test.ts tests/delegate-view.test.ts tests/show-filter.test.ts tests/messages-ui.test.ts` (baseline 51/51 on a1f2f55 before changes); full `npm run typecheck && npm test` vs 22 known container fails (local typecheck may panic in container — CI authoritative per WORKFLOW).
-- Known failures: none new (targeted baseline green).
+- Known failures: none new. Targeted 53/53 (baseline 51/51 + 2 TURN-FIX tests); full suite 2344 tests / 2286 pass / 22 fail / 36 skipped = exact container baseline (sandbox/runner names only); local typecheck panics without /proc (known, CI authoritative); node --check public/app.js + turn-view.js exit 0.
 - Needs the user: nothing new. (Standing: owner redeploys from main by hand — merging deploys nothing; prod 8787/8790 untouched. U1 still blocked on owner live dev slot :18789 + voice device QA, unchanged.)
 
 ## agent_c (2026-12-22) — PROV1 custom OpenAI-compatible provider CLOSED (PR #587 merged); this record PR closes STATE/card
