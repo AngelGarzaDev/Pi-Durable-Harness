@@ -78,7 +78,7 @@ import {
 	secretsNote, grantList, grantsBox, GRANT_SECRET, mcpList, mcpErrors,
 	mcpMsg,
 } from "./state.js";
-import { connect, initApi, sendMsg, wsRequester } from "./api.js";
+import { connect, initApi, makeRequestId, sendMsg, wsRequester } from "./api.js";
 // Socket lifecycle, sendMsg (PR3-2 requestId stamping) and the wsRequester transport live
 // in public/api.js (PR7-4), wired just below resetSocketState; the socket reconnects by
 // itself after a drop and every send reads the live appState.ws.
@@ -999,9 +999,14 @@ function maybeLoadEarlier() {
 	const conversationId = appState.viewConvId;
 	if (conversationId === null || conversationId === undefined) return;
 	appState.earlierLoading = true;
-	appState.earlierGeneration = viewPatchStore.generation();
-	const clearLoading = () => { if (appState.viewConvId === conversationId) appState.earlierLoading = false; };
-	void wsRequester.request({ type: "chat.earlier", conversationId, beforeEntryId: oldestId }).then(clearLoading, clearLoading);
+	const requestId = makeRequestId();
+	appState.earlierRequestId = requestId;
+	const fetchGeneration = viewPatchStore.generation();
+	appState.earlierGeneration = fetchGeneration;
+	appState.earlierGens.set(requestId, fetchGeneration);
+	while (appState.earlierGens.size > 16) { const oldest = appState.earlierGens.keys().next().value; if (oldest === undefined) break; appState.earlierGens.delete(oldest); }
+	const clearLoading = () => { if (appState.earlierRequestId === requestId && appState.viewConvId === conversationId) { appState.earlierRequestId = null; appState.earlierLoading = false; } };
+	void wsRequester.request({ type: "chat.earlier", conversationId, beforeEntryId: oldestId, requestId }).then(clearLoading, clearLoading);
 }
 
 // Tool blocks the reader has expanded. Keys are entry id and position, so an expanded block stays open when the transcript is rebuilt.
@@ -2368,12 +2373,14 @@ function requestViewResync() {
 	}
 }
 function onViewMessage(msg) {
-	if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }
+	const switchingToFull = msg.conversationId !== appState.viewConvId;
+	if (switchingToFull) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }
 	// Reviewer M1 (load-earlier race): a full view rebaselines the store, so
-	// any in-flight earlier page is stale — clear the loading flag here too;
-	// prependEarlier's generation guard refuses the late page if it lands.
-	const wasLoadingEarlier = appState.earlierLoading;
-	appState.earlierLoading = false;
+	// any in-flight earlier page is stale: it is judged by its own fetch
+	// generation in onViewEarlierMessage; only a conversation switch frees
+	// the slot here, so a same-chat page still discard-retries on arrival.
+	const wasLoadingEarlier = appState.earlierRequestId !== null;
+	if (switchingToFull) { appState.earlierRequestId = null; appState.earlierLoading = false; }
 	// Arch E2: a full view rebaselines the patch store at msg.seq; renders use the store's
 	// reconstructed entries (deep-equal to msg.view.entries).
 	const applied = viewPatchStore.applyFull(msg.conversationId, msg.seq, msg.view.entries, msg.live ?? null);
@@ -2460,7 +2467,7 @@ function onViewPatchMessage(msg) {
 	}
 	const switchingConversation = msg.conversationId !== appState.viewConvId;
 	if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }
-	if (switchingConversation) appState.earlierLoading = false;
+	if (switchingConversation) { appState.earlierRequestId = null; appState.earlierLoading = false; }
 	// PLAN LE2: a patch that dropped window-front entries retained them in the
 	// held-earlier segment, so earlier entries exist above the window again
 	// even if the last full view started at the transcript beginning.
@@ -2478,23 +2485,35 @@ function onViewPatchMessage(msg) {
 // A duplicate-only page clears hasEarlier so the scroll listener cannot loop
 // re-requesting the same page when the server says nothing new was added.
 function onViewEarlierMessage(msg) {
-	if (msg.conversationId !== appState.viewConvId) return;
-	// SCROLL-HISTORY-FIX: this handler owns the loading flag from here (the
-	// reply arrived); clear it directly instead of relying only on the
-	// wsRequester settle clearing it on a microtask.
-	appState.earlierLoading = false;
+	const rid = msg.requestId;
+	if (msg.conversationId !== appState.viewConvId) {
+		// A reply for a previous chat: free the slot only if this request owns
+		// it, so a stale-page handler cannot strand the new chat's loader.
+		if (rid !== undefined && rid === appState.earlierRequestId) { appState.earlierRequestId = null; appState.earlierLoading = false; }
+		if (rid !== undefined) appState.earlierGens.delete(rid);
+		return;
+	}
+	// SCROLL-HISTORY-FIX: per-request ownership. This page is judged by the
+	// generation it was fetched against (recorded in earlierGens at send),
+	// not by whatever the single slot holds now; only the slot owner frees
+	// the slot, so a late reply cannot clobber a retry already in flight.
+	const fetchGeneration = rid !== undefined ? appState.earlierGens.get(rid) : appState.earlierGeneration;
+	const isCurrent = rid === undefined || rid === appState.earlierRequestId;
+	if (isCurrent) { appState.earlierRequestId = null; appState.earlierLoading = false; }
+	if (rid !== undefined) appState.earlierGens.delete(rid);
 	// Reviewer M1: a page fetched against an older baseline (a full resync
 	// landed while the scan was in flight) must not prepend below the new
 	// window — it would leave a silent gap. Ignore it without touching
 	// hasEarlier; the full view that rebaselined us recomputed that flag.
-	if (appState.earlierGeneration !== undefined && appState.earlierGeneration !== viewPatchStore.generation()) {
+	if (fetchGeneration !== undefined && fetchGeneration !== viewPatchStore.generation()) {
 		// Discarded against the new baseline: retry immediately against it —
 		// a reader parked at the top gets no scroll event to retry from.
-		maybeLoadEarlier();
+		if (appState.earlierRequestId === null) maybeLoadEarlier();
 		return;
 	}
+	if (!isCurrent && appState.earlierRequestId !== null) return; // a retry is already fetching this cursor; its reply delivers the page
 	const prevHeight = out.scrollHeight;
-	const applied = viewPatchStore.prependEarlier(msg.entries, appState.earlierGeneration);
+	const applied = viewPatchStore.prependEarlier(msg.entries, fetchGeneration);
 	// A duplicate reply (e.g. the first reply landed just before the 30s
 	// request timeout fired and a retry was sent) changes nothing but is not
 	// proof the transcript start was reached: its first id is the current
@@ -2893,7 +2912,8 @@ function handleMessage(e) {
 	// SCROLL-HISTORY-FIX: a late view-earlier page is exempt from the drop — it
 	// carries data, not a toast, and onViewEarlierMessage generation guard +
 	// dedupe make applying it safe; dropping it stranded top-parked readers.
-	if (msg.type !== "view-earlier" && wsRequester.consumeLate(msg.requestId)) return; // late reply to a timed-out request: the timeout rejection already reported it; do not toast a second time
+	const lateReply = wsRequester.consumeLate(msg.requestId);
+	if (lateReply && msg.type !== "view-earlier") return; // late reply to a timed-out request: the timeout rejection already reported it; do not toast a second time (a late view-earlier page still routes to its handler, which judges it by fetch generation)
 	if (msg.type === "result" && msg.kind) { onResultKind(msg); return; }
 	if ((msg.type === "result" || msg.type === "error") && appState.retiredTtsGen !== null && appState.retiredTtsGen === appState.ttsGen) { onResultErrorRetired(msg); return; }
 	if ((msg.type === "result" || msg.type === "error") && appState.sttPending) { onResultErrorStt(msg); return; }
