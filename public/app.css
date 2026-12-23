@@ -392,6 +392,10 @@ body.focus-mode #main { --col: 64rem; }
 #transcript { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 1.25rem 1.5rem 1rem; display: flex; flex-direction: row; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; scroll-behavior: smooth; }
 #transcript > * { width: 100%; max-width: var(--col); margin-left: auto; margin-right: auto; flex: none; }
 #transcript > .entry-pill { width: auto; max-width: none; flex: 0 1 auto; }
+/* Empty transcript only: restore the single-line stretch the flex-start packing
+   above removed, so the placeholder's margin:auto centres it vertically again
+   (cross-axis auto margins need a full-height line to distribute space in). */
+#transcript:empty { align-content: stretch; }
 #transcript:empty::before { content: "What are we working on?"; margin: auto; color: var(--muted); font-size: var(--fs-hero); font-weight: 500; letter-spacing: -.01em; }
 /* child-chat banner (Card 4E): shown only when the open chat is a delegate child */
 #subagentbanner { flex: none; display: flex; align-items: center; gap: .75rem; padding: .45rem 1.5rem; background: var(--surface-2); border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--fs-secondary); }
@@ -469,7 +473,7 @@ details.tool.kind-error { border-left-color: var(--err); }
 .subagent-report-row > summary { font-size: var(--fs-sm); color: var(--text); cursor: pointer; padding: .2rem 0; }
 .subagent-report-badge { border: 1px solid var(--k-subagent); color: var(--k-subagent); border-radius: var(--r-pill); padding: 0 .45rem; font-size: var(--fs-xs); margin-right: .45rem; }
 .subagent-report-body { margin: .3rem 0 .2rem; white-space: pre-wrap; word-break: break-word; color: var(--text-dim); font-size: var(--fs-sm); font-family: inherit; }
-.run + .entry .assistant.final:first-of-type { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; }
+.run-row + .entry .assistant.final:first-of-type { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; }
 /* per-message actions (branch): one quiet row under the entry, shown on hover or keyboard focus */
 .entry-actions { display: flex; align-items: center; height: 1.5rem; opacity: 0; transition: opacity .12s; }
 .entry-user .entry-actions { justify-content: flex-end; }

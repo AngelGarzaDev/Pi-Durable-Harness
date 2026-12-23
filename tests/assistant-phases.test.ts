@@ -20,7 +20,10 @@ test("render() applies the phase class and the Note/Answer role labels", () => {
 test("CSS quiets interim text and separates a final reply after tool steps", () => {
 	assert.ok(css.includes(".entry > .assistant.interim { color: var(--text-dim); }"));
 	assert.ok(css.includes(".kind-note .role { display: inline-block;"), "NOTE label sits inline at the note text start");
-	assert.ok(css.includes(".run + .entry .assistant.final:first-of-type { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; }"));
+	// ALIGN-FIX flip: renderRun returns the .run-row wrapper, so the separator
+	// selector targets the wrapper sibling (the old .run selector went dead).
+	assert.ok(css.includes(".run-row + .entry .assistant.final:first-of-type { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; }"));
+	assert.ok(!css.includes(".run + .entry"), "no dead .run sibling selector remains (ALIGN-FIX)");
 });
 
 test("the run is a framed card, not a left rail", () => {

@@ -90,7 +90,7 @@ test("ALIGN-FIX: every kind row is icon + one .kind-body, Work card shares the c
 	// committed branches and the live block all append [icon, .kind-body] through it.
 	assert.match(app, /function kindRow\(kind, \.\.\.children\) \{/, "kindRow helper exists");
 	assert.match(app, /bodyWrap\.className = "kind-body";\s*\n\tbodyWrap\.append\(\.\.\.children\)/, "kindRow wraps every child in the single .kind-body");
-	assert.ok((app.match(/kindRow\(it\.kind,/g) ?? []).length >= 5, "all five committed branches (assistant, thinking, subagent report, user, other) build via kindRow");
+	assert.equal((app.match(/kindRow\(it\.kind,/g) ?? []).length, 5, "exactly the five committed branches (assistant, thinking, subagent report, user, other) build via kindRow (reviewer LOW: exact count catches a sixth hand-rolled branch)");
 	assert.ok(app.includes('kindRow("thinking", det)') && app.includes('kindRow("note", role, body)'), "both live sections build via kindRow");
 	assert.doesNotMatch(app, /div\.append\(kindSpan, (?!bodyWrap)/, "no builder appends an unwrapped body beside the icon");
 	// Item 2 (structure pin): the Work row grid template is byte-identical to the
@@ -100,8 +100,10 @@ test("ALIGN-FIX: every kind row is icon + one .kind-body, Work card shares the c
 	assert.ok(css.includes(`.run-row { ${kindGrid}`), "the Work row uses the identical gutter grid (same column-2 left edge)");
 	assert.ok(css.includes(".kind-body { grid-column: 2;"), "kind bodies are pinned to column 2");
 	// Item 3: a wrapping flex transcript must not stretch its lines over a short
-	// chat empty height; rows stack at the top and the empty state still centres
-	// via its margin:auto.
+	// chat empty height; rows stack at the top. The empty state alone restores
+	// the single-line stretch (reviewer MEDIUM: cross-axis margin:auto needs a
+	// full-height line to centre the placeholder vertically).
 	assert.match(css, /#transcript \{[^}]*align-content: flex-start; align-items: flex-start;/, "#transcript packs its lines at the top (no stretch)");
-	assert.match(css, /#transcript:empty::before \{[^}]*margin: auto;/, "empty-state ::before still centres with margin auto");
+	assert.match(css, /#transcript:empty \{ align-content: stretch; \}/, "empty transcript restores line stretch so the placeholder can centre");
+	assert.match(css, /#transcript:empty::before \{[^}]*margin: auto;/, "empty-state ::before centres with margin auto within the stretched line");
 });
