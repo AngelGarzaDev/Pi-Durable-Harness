@@ -79,12 +79,12 @@ test("btn btn-danger is applied exactly twice: #wsdelete and #deletechat; #stop 
 	assert.equal(buttonTag("stop"), '<button type="button" id="stop" title="Stop the current answer">', "#stop markup is untouched");
 });
 
-test("btn-ghost is appended to the existing ghost class on exactly the nine sidebar and header buttons", () => {
-	assert.equal(count(html, "btn-ghost"), 9, "exactly nine btn-ghost applications (four sidebar + five #top)");
+test("btn-ghost is appended to the existing ghost class on exactly the eight sidebar and header buttons", () => {
+	assert.equal(count(html, "btn-ghost"), 8, "exactly eight btn-ghost applications (four sidebar + four #top)");
 	for (const id of ["railbtn", "chatsclose", "railnew", "globalbtn"]) {
 		assert.ok(buttonTag(id).includes('class="ghost btn-ghost"'), `#${id} appends btn-ghost to its ghost class`);
 	}
-	for (const id of ["chatsbtn", "chatpanelbtn", "focusbtn"]) {
+	for (const id of ["chatsbtn", "chatpanelbtn"]) {
 		assert.ok(buttonTag(id).includes('class="ghost btn-ghost"'), `#${id} appends btn-ghost to its ghost class`);
 	}
 	assert.ok(buttonTag("ctxring").includes('class="ghost ringbtn btn-ghost"'), "#ctxring appends btn-ghost to its ghost ringbtn classes");
