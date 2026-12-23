@@ -4,6 +4,16 @@
 // model/data/head/edits/byTaskId), so dividers show number, steps, edited files and PR only.
 import { targetOf } from "./run-view.js";
 
+// TURN-FIX: only your own messages start a turn. User items tagged kind "you" or "spoken"
+// (kindForUser in kind-view.js) do; delivered background-subagent reports (kind "subagent",
+// #597) and steers (kind "steer", WA-FIX #595) join the current turn instead, so they get no
+// divider, no number and no jump-rail tick. A present non-user cls never starts a turn.
+export function startsTurn(item) {
+	if (!item || typeof item !== "object") return false;
+	if (item.cls !== undefined && item.cls !== "user") return false;
+	return item.kind === "you" || item.kind === "spoken";
+}
+
 export function turnFirstLine(text) {
 	const line =
 		String(text ?? "")
