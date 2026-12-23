@@ -233,20 +233,16 @@ async function transcriptEntries(h: Setup): Promise<any[]> {
 	}
 }
 
-test("(i) codemode off (default applySettings): codemode NOT offered, coding tools offered", async () => {
+test("(i) no funnel (default applySettings): codemode NOT offered, coding tools offered", async () => {
 	const h = await setup();
 	try {
-		let narrowed = 0;
-		let restored = 0;
-		await h.apply({ onCodemodeNarrowed: () => narrowed++, onCodemodeRestored: () => restored++ });
+		await h.apply({});
 		h.faux.setResponses([h.say("off hello")]);
 		await h.send("hello");
 		const offered = lastOffered(h);
-		assert.equal(offered.includes("codemode"), false, "codemode not offered when off");
-		for (const name of CODING_TOOLS) assert.ok(offered.includes(name), `${name} offered when codemode is off`);
-		assert.ok(offered.includes(ASK_TOOL), "ask_user offered when codemode is off");
-		assert.equal(narrowed, 0, "no narrowed callback fires when off");
-		assert.equal(restored, 0, "no restored callback fires on a plain off apply");
+		assert.equal(offered.includes("codemode"), false, "codemode not offered without a funnel");
+		for (const name of CODING_TOOLS) assert.ok(offered.includes(name), `${name} offered without a funnel`);
+		assert.ok(offered.includes(ASK_TOOL), "ask_user offered without a funnel");
 	} finally {
 		await close(h);
 	}
@@ -255,8 +251,7 @@ test("(i) codemode off (default applySettings): codemode NOT offered, coding too
 test("(ii) codemode on with funnel: offered set == funnel names only, coding tools NOT offered", async () => {
 	const h = await setup();
 	try {
-		let narrowed = 0;
-		await h.apply({ codemode: true, codemodeFunnel: h.funnel, onCodemodeNarrowed: () => narrowed++ });
+		await h.apply({ codemodeFunnel: h.funnel });
 		h.faux.setResponses([h.say("narrowed hello")]);
 		await h.send("hello");
 		const offered = lastOffered(h);
@@ -264,45 +259,39 @@ test("(ii) codemode on with funnel: offered set == funnel names only, coding too
 		assert.deepEqual([...offered].sort(), [ASK_TOOL, CODEMODE_TOOL_NAME].sort(), "funnel is codemode + ask_user locally");
 		for (const name of CODING_TOOLS) assert.equal(offered.includes(name), false, `${name} not offered when codemode is on`);
 		assert.equal(offered.includes("tool_search"), false, "tool_search not offered directly when codemode is on");
-		assert.equal(narrowed, 1, "narrowed callback fires once after a successful on apply");
 	} finally {
 		await close(h);
 	}
 });
 
-test("(iii) on then off with codemodeWasNarrowed:true: full set restored, codemode not offered", async () => {
+test("(iii) on then noTools (voice): codemode and coding tools not offered, ask_user remains", async () => {
 	const h = await setup();
 	try {
-		let narrowed = 0;
-		let restored = 0;
-		await h.apply({ codemode: true, codemodeFunnel: h.funnel, onCodemodeNarrowed: () => narrowed++ });
+		await h.apply({ codemodeFunnel: h.funnel });
 		h.faux.setResponses([h.say("narrowed")]);
 		await h.send("turn codemode on");
 		const narrowedOffered = lastOffered(h);
-		assert.ok(narrowedOffered.includes("codemode"), "codemode offered while on (precondition for restore)");
+		assert.ok(narrowedOffered.includes("codemode"), "codemode offered while on (precondition for the voice transition)");
 		assert.equal(narrowedOffered.includes("bash"), false, "coding tools not offered while on (precondition)");
 
-		await h.apply({ codemode: false, codemodeFunnel: h.funnel, codemodeWasNarrowed: true, onCodemodeRestored: () => restored++ });
-		h.faux.setResponses([h.say("restored")]);
-		await h.send("turn codemode off");
+		await h.apply({ noTools: true, codemodeFunnel: h.funnel });
+		h.faux.setResponses([h.say("voice")]);
+		await h.send("turn voice on");
 		const offered = lastOffered(h);
-		assert.equal(offered.includes("codemode"), false, "codemode not offered after restore");
-		for (const name of CODING_TOOLS) assert.ok(offered.includes(name), `${name} offered again after restore`);
-		assert.ok(offered.includes(ASK_TOOL), "ask_user offered after restore");
-		assert.ok(offered.includes("tool_search"), "tool_search offered after restore");
-		assert.equal(narrowed, 1, "narrowed callback fired for the on apply");
-		assert.equal(restored, 1, "restored callback fires once after a successful guarded restore");
+		assert.equal(offered.includes("codemode"), false, "codemode not offered after the voice transition");
+		for (const name of CODING_TOOLS) assert.equal(offered.includes(name), false, `${name} not offered after the voice transition`);
+		assert.equal(offered.includes("tool_search"), false, "tool_search not offered after the voice transition");
+		assert.ok(offered.includes(ASK_TOOL), "ask_user remains offered after the voice transition");
 	} finally {
 		await close(h);
 	}
 });
 
-test("(iv) off with codemodeWasNarrowed:false twice: a tool_search-loaded deferred tool STILL offered (faithful McpManager fixture)", async () => {
+test("(iv) no funnel twice: a tool_search-loaded deferred tool STILL offered (faithful McpManager fixture)", async () => {
 	const h = await setup({ withDeferredMcp: true });
 	try {
-		let restored = 0;
-		const offGuarded = { codemode: false, codemodeWasNarrowed: false, onCodemodeRestored: () => restored++ };
-		// Baseline off apply, then load the deferred tool before the off-applies under test.
+		const offGuarded = {};
+		// Baseline no-funnel apply, then load the deferred tool before the no-funnel applies under test.
 		await h.apply({});
 		h.faux.setResponses([
 			h.tool("tool_search", { query: "zanzibar quantization frobnicate" }, "ts1"),
@@ -312,41 +301,38 @@ test("(iv) off with codemodeWasNarrowed:false twice: a tool_search-loaded deferr
 		assert.ok(lastOffered(h).includes(DEFERRED_TOOL), "deferred tool offered after tool_search load");
 		assert.equal(lastOffered(h).includes("codemode"), false, "codemode not offered in the baseline off chat");
 
-		// First guarded off-apply: must not send modelTools:null, so the object-form load survives.
+		// First no-funnel apply: must not send modelTools, so the object-form load survives.
 		await h.apply(offGuarded);
 		h.faux.setResponses([h.say("after first off")]);
 		await h.send("still offered after first off?");
-		assert.ok(lastOffered(h).includes(DEFERRED_TOOL), "deferred tool STILL offered after first codemode:false/wasNarrowed:false apply");
+		assert.ok(lastOffered(h).includes(DEFERRED_TOOL), "deferred tool STILL offered after first no-funnel apply");
 
-		// Second guarded off-apply, then actually call the deferred tool.
+		// Second no-funnel apply, then actually call the deferred tool.
 		await h.apply(offGuarded);
 		h.faux.setResponses([
 			h.tool(DEFERRED_TOOL, { text: "hello" }, "f1"),
 			h.say("frobnicated"),
 		]);
 		await h.send("use the frobnicate tool");
-		assert.ok(lastOffered(h).includes(DEFERRED_TOOL), "deferred tool STILL offered after second codemode:false/wasNarrowed:false apply");
+		assert.ok(lastOffered(h).includes(DEFERRED_TOOL), "deferred tool STILL offered after second no-funnel apply");
 		assert.equal(lastOffered(h).includes("codemode"), false, "codemode still not offered");
 		assert.ok(h.seen.some((s) => s.includes("FROBNICATE:hello")), "deferred tool result reached the model");
-		assert.equal(restored, 0, "restored callback never fires when wasNarrowed is false");
 	} finally {
 		await close(h);
 	}
 });
 
-test("(v) noTools:true + codemode:true + funnel: no codemode and no coding tools offered", async () => {
+test("(v) noTools:true + funnel: no codemode and no coding tools offered", async () => {
 	const h = await setup();
 	try {
-		let narrowed = 0;
-		await h.apply({ noTools: true, codemode: true, codemodeFunnel: h.funnel, onCodemodeNarrowed: () => narrowed++ });
+		await h.apply({ noTools: true, codemodeFunnel: h.funnel });
 		h.faux.setResponses([h.say("voice hello")]);
 		await h.send("hello voice");
 		const offered = lastOffered(h);
-		assert.equal(offered.includes("codemode"), false, "codemode not offered in a noTools chat even with codemode:true");
+		assert.equal(offered.includes("codemode"), false, "codemode not offered in a noTools chat even with a funnel supplied");
 		for (const name of CODING_TOOLS) assert.equal(offered.includes(name), false, `${name} not offered in a noTools chat`);
 		assert.equal(offered.includes("tool_search"), false, "tool_search not offered in a noTools chat");
 		assert.ok(offered.includes(ASK_TOOL), "ask_user remains offered in a noTools chat");
-		assert.equal(narrowed, 0, "noTools codemode is effectively off, so no narrowed callback");
 	} finally {
 		await close(h);
 	}
@@ -369,7 +355,7 @@ test("(vii) script calls the direct stub MCP tool flat and nested-namespace, plu
 	try {
 		const notePath = join(h.dir, "note.txt");
 		writeFileSync(notePath, "FILE-CONTENT-XYZ\n");
-		await h.apply({ codemode: true, codemodeFunnel: h.funnel, cwd: h.dir });
+		await h.apply({ codemodeFunnel: h.funnel, cwd: h.dir });
 		// Flat jsName and the nested-namespace spelling both call mcp__stubfx__frobnicate (prelude proxy).
 		const code = [
 			"const out = [];",
@@ -406,7 +392,7 @@ test("(vii) script calls the direct stub MCP tool flat and nested-namespace, plu
 test("(viii) parked tools are unreachable from scripts: discovery lists the stub MCP tool, never ask_user/github_push/delegate", async () => {
 	const h = await setup({ withDirectMcp: true, withParked: true });
 	try {
-		await h.apply({ codemode: true, codemodeFunnel: h.funnel });
+		await h.apply({ codemodeFunnel: h.funnel });
 		const code = [
 			"const out = [];",
 			"const attempts = [",
@@ -462,7 +448,7 @@ test("(viii) parked tools are unreachable from scripts: discovery lists the stub
 test("(ix) delegate child from a codemode-on parent inherits the narrowed set: codemode stays, no direct MCP/coding/delegate offering", async () => {
 	const h = await setup({ withDirectMcp: true, withParked: true });
 	try {
-		await h.apply({ codemode: true, codemodeFunnel: h.funnel });
+		await h.apply({ codemodeFunnel: h.funnel });
 		h.faux.setResponses([
 			h.tool(DELEGATE_TOOL_NAME, { agent: "researcher", task: "child task xyz" }, "t1"),
 			h.say("CHILD-ANSWER"),
@@ -512,7 +498,7 @@ test("(x) restart after script completion (deterministic fallback, not mid-fligh
 	let h2: Setup | undefined;
 	let firstClosed = false;
 	try {
-		await h.apply({ codemode: true, codemodeFunnel: h.funnel });
+		await h.apply({ codemodeFunnel: h.funnel });
 		h.faux.setResponses([
 			h.tool("codemode", { code: 'return await tools.mcp__stubfx__frobnicate({text:"hello"})' }, "r1"),
 			h.say("script done"),
@@ -550,7 +536,7 @@ test("(xi) codemode-on + folding-on: billion-context tools offered directly and 
 	try {
 		assert.deepEqual(h.bcFunnel.map((t) => t.name).sort(), [...BC6].sort(), "bcFunnel resolves all six BC tools");
 		assert.deepEqual(h.prodFunnel.map((t) => t.name).sort(), [...CODEMODE_FUNNEL_NAMES].sort(), "prodFunnel resolves the production funnel");
-		await h.apply({ codemode: true, billionContext: true, codemodeFunnel: h.prodFunnel, billionContextFunnel: h.bcFunnel, codemodeWasNarrowed: false });
+		await h.apply({ billionContext: true, codemodeFunnel: h.prodFunnel, billionContextFunnel: h.bcFunnel });
 		// Script leg evidence: acp_status is callable from a codemode script (callers undefined).
 		h.faux.setResponses([
 			h.tool("codemode", { code: 'const s = await tools.acp_status({}); return "status-ok:" + typeof s;' }, "bcscript"),
@@ -572,22 +558,22 @@ test("(xi) codemode-on + folding-on: billion-context tools offered directly and 
 	} finally { await close(h); }
 });
 
-// (xii) The other two legs: folding off in a codemode chat offers none of the six; codemode off
-// offers them unchanged through the normal selection (no narrowing).
-test("(xii) codemode-on + folding-off: no billion-context tools offered; codemode-off: offered unchanged", async () => {
+// (xii) The other two legs: folding off in a codemode chat offers none of the six; with no funnel
+// (the empty-funnel fallback) they are offered unchanged through the normal selection.
+test("(xii) codemode-on + folding-off: no billion-context tools offered; no funnel: offered unchanged", async () => {
 	const off = await setup({ withBc: true, withParked: true });
 	try {
-		await off.apply({ codemode: true, billionContext: false, codemodeFunnel: off.prodFunnel, billionContextFunnel: off.bcFunnel, codemodeWasNarrowed: false });
+		await off.apply({ billionContext: false, codemodeFunnel: off.prodFunnel, billionContextFunnel: off.bcFunnel });
 		off.faux.setResponses([off.say("hi")]);
 		await off.send("hello");
 		for (const name of BC6) assert.ok(!lastOffered(off).includes(name), `${name} not offered when folding is off`);
 		assert.ok(lastOffered(off).includes("codemode"), "codemode itself still offered");
 	} finally { await close(off); }
-	const on = await setup({ withBc: true, withParked: true });
+	const plain = await setup({ withBc: true, withParked: true });
 	try {
-		await on.apply({ codemode: false, billionContext: true, codemodeWasNarrowed: true });
-		on.faux.setResponses([on.say("hi")]);
-		await on.send("hello");
-		for (const name of BC6) assert.ok(lastOffered(on).includes(name), `${name} offered with codemode off (unchanged path)`);
-	} finally { await close(on); }
+		await plain.apply({ billionContext: true });
+		plain.faux.setResponses([plain.say("hi")]);
+		await plain.send("hello");
+		for (const name of BC6) assert.ok(lastOffered(plain).includes(name), `${name} offered with no funnel (unchanged path)`);
+	} finally { await close(plain); }
 });

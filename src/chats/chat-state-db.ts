@@ -17,7 +17,6 @@ export const CHAT_STATE_KINDS = [
 	"delegates",
 	"delegateBudgets",
 	"explicitStops",
-	"codemodeNarrowed",
 	"titles",
 	"chatInstructions",
 	"hiddenChats",

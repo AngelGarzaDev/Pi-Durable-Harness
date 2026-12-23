@@ -1,7 +1,7 @@
 // Arch B6a/B6b (docs/agents/PLAN.md B6) — legacy retirement for chat state.
 // Wired in src/server.ts after migrateFolderlessChats, env-gated (B6b). This module verifies the SQLite migration before deleting the
 // legacy sources, backs every source up, commits the retired:chatState meta
-// as the commit point, then strips the 8 settings.json section keys and
+// as the commit point, then strips the 7 settings.json section keys and
 // unlinks the legacy files. A later call with the retired meta present resumes
 // the destructive step idempotently. retireChatStateLegacy never throws:
 // unexpected errors are reported as { status: "aborted", reasons: [...] }.
@@ -14,7 +14,7 @@ import { readSettingsFile, writeSettingsFile } from "./settings.js";
 
 export type ChatStateRetireResult = { status: "off" | "done" | "resumed" | "aborted"; reasons?: string[] };
 
-// The 8 settings.json section keys retired by B6 (the settings-backed kinds).
+// The 7 settings.json section keys retired by B6 (the settings-backed kinds).
 const RETIRED_SETTINGS_KEYS = [
 	"chatModels",
 	"thinking",
@@ -23,7 +23,6 @@ const RETIRED_SETTINGS_KEYS = [
 	"billionContext",
 	"delegates",
 	"explicitStops",
-	"codemodeNarrowed",
 ] as const;
 
 function errorCode(error: unknown): unknown {
@@ -35,7 +34,7 @@ function errorMessage(error: unknown): string {
 }
 
 // Idempotent destructive step, also used to resume after the commit point:
-// strip the 8 retired keys from settings.json (preserving every other key),
+// strip the 7 retired keys from settings.json (preserving every other key),
 // then unlink each legacy file except settings.json itself, plus reviews.json.
 // Missing files (ENOENT) are fine; any other error throws to the caller, whose
 // never-throws wrapper reports it as aborted (a committed retire can resume).

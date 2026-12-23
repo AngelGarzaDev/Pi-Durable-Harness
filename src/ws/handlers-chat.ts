@@ -169,7 +169,7 @@ export const handleFork: WsHandler<"chat.fork"> = async (ctx, socket, msg) => {
 	const parentChatModel = ctx.chatModels.get(socket.active.id);
 	if (parentChatModel) ctx.chatModels.update(fork.id, parentChatModel);
 	// The remaining per-chat configuration (reviews/thinking/keep-going/billion-context/
-	// delegates + narrowed marker) rides along the same way: raw rows, before applyChat
+	// delegates) rides along the same way: raw rows, before applyChat
 	// reads the fork's own values. See ChatStateStore.copyForkSettings.
 	ctx.chatState.copyForkSettings(socket.active.id, fork.id);
 	// The fork shares its parent chat's folder (a folderless parent's deterministic chat-<id>

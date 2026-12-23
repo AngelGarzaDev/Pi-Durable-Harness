@@ -107,12 +107,12 @@ test("overline parts apply to the settings-nav-heading and opt-title divs, the f
 	assert.match(css, /#chatpanel \.opt-title \{ padding: \.3rem \.5rem \.4rem;/, "#chatpanel .opt-title rule unchanged");
 });
 
-test("the switch selector rides on all five grouped rules and class=switch on the four folder checkboxes plus the debug toggle", () => {
+test("the switch selector rides on all five grouped rules and class=switch on the three folder checkboxes plus the debug toggle", () => {
 	assert.equal(count(css, 'input[type="checkbox"].switch'), 5, "input[type=checkbox].switch appended in all five grouped switch rules");
 	// GUI audit: the About panel debug-metrics checkbox joins the switches (was a native checkbox among switches).
-	assert.equal(count(html, 'class="switch"'), 5, "exactly five class=switch in index.html (four folder + debug)");
+	assert.equal(count(html, 'class="switch"'), 4, "exactly four class=switch in index.html (three folder + debug)");
 	assert.match(html, /<input type="checkbox" id="debugmetrics" class="switch">/, "#debugmetrics carries class=switch");
-	for (const id of ["wsvoice", "wsinternet", "wspushallow", "wscodemode"]) {
+	for (const id of ["wsvoice", "wsinternet", "wspushallow"]) {
 		const m = html.match(new RegExp(`<input type="checkbox" id="${id}" class="switch">`));
 		assert.ok(m, `#${id} carries class="switch"`);
 	}

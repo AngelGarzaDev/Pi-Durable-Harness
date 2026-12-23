@@ -9,7 +9,6 @@ import { defaultFolderFor, loadChatFolders, saveChatFolders, WORKSPACE_ROOT, typ
 import type { ChatStateBackend } from "./chats/chat-state-db.js";
 import { sharedChatStateBackend } from "./chats/chat-state-shared.js";
 import { retireChatStateLegacy } from "./chats/chat-state-retire.js";
-import { CodemodeNarrowedSettings } from "./chats/codemode-narrowed.js";
 import { readRunnerToken, type Config } from "./lib/config.js";
 import { RunnerClient } from "./lib/runner-client.js";
 import { recordMigrationRun, runOnceMigration } from "./startup-migrations.js";
@@ -56,7 +55,6 @@ export interface PreHarnessState {
 	chatFolders: ChatFolders;
 	workspaceConfigs: WorkspaceConfigs;
 	subagentParents: SubagentParents;
-	narrowed: CodemodeNarrowedSettings;
 	reviews: ReviewSettings;
 	thinking: ThinkingSettings;
 	keepGoing: KeepGoingSettings;
@@ -175,9 +173,6 @@ export async function bootstrapPreHarness(config: Config): Promise<PreHarnessSta
 	// (like chatFolders, BUG-19) because the child-created closure below can run while openHarness
 	// resumes chats; the role is the spawn spec's agent, recorded alongside the folder registration.
 	const subagentParents: SubagentParents = loadSubagentParents(config.dataDir, backend);
-	// Codemode-narrowed markers (Phase 2 guarded restore): declared BEFORE openHarness because the
-	// registerChildFolder closure below can run while openHarness resumes chats (TDZ otherwise). Server-only.
-	const narrowed = new CodemodeNarrowedSettings(config.dataDir, backend);
 	const reviews = new ReviewSettings(config.dataDir, backend);
 	const thinking = new ThinkingSettings(config.dataDir, backend);
 	const keepGoing = new KeepGoingSettings(config.dataDir, backend);
@@ -193,7 +188,7 @@ export async function bootstrapPreHarness(config: Config): Promise<PreHarnessSta
 	// while openHarness resumes chats (TDZ otherwise). Fill replaces its contents wholesale.
 	const conversationIndex = new ConversationIndex();
 	const harnessSettings: HarnessSettings = { reviews, thinking, keepGoing, billionContext, delegates, explicitStops };
-	return { config, accessToken, backend, pendingFolderNotice, chatFolders, workspaceConfigs, subagentParents, narrowed, reviews, thinking, keepGoing, billionContext, delegates, explicitStops, conversationIndex, harnessSettings };
+	return { config, accessToken, backend, pendingFolderNotice, chatFolders, workspaceConfigs, subagentParents, reviews, thinking, keepGoing, billionContext, delegates, explicitStops, conversationIndex, harnessSettings };
 }
 
 type OpenedHarness = Awaited<ReturnType<typeof openHarness>>;
@@ -238,7 +233,7 @@ export function makeTurn(config: Config): TurnClient {
 }
 
 export async function bootstrapPostHarness(pre: PreHarnessState, opened: OpenedHarness): Promise<PostHarnessState> {
-	const { config, backend, reviews, thinking, keepGoing, billionContext, delegates, narrowed } = pre;
+	const { config, backend, reviews, thinking, keepGoing, billionContext, delegates } = pre;
 	const { models, secretStore, settings } = opened;
 	// Bug E: explicit-stop markers (set on Stop, gate the stranded drain, cleared after a successful
 	// admission). Constructed pre-harness so the delegate reporter can read them from the first
@@ -247,7 +242,7 @@ export async function bootstrapPostHarness(pre: PreHarnessState, opened: OpenedH
 	// Per-chat model overrides (chat-state backend kind "chatModels"). Server-only — the harness never reads them;
 	// settingsFor overlays the chat's entry on its folder>global settings before applySettings.
 	const chatModels = new ChatModelSettings(config.dataDir, backend);
-	const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, narrowed, backend);
+	const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, backend);
 	// Turn-limit resumes: watches submissions and resumes a run that stopped at Max tool rounds when keep-going
 	// is on and the progress check passes (src/agent/turn-limit.ts). The voice path keeps its own wait and notice.
 	const watchTurnLimit = createTurnLimitWatcher({ context, keepGoing, reviews, models });

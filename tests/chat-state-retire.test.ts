@@ -23,7 +23,6 @@ const RETIRED_SETTINGS_KEYS = [
 	"billionContext",
 	"delegates",
 	"explicitStops",
-	"codemodeNarrowed",
 ] as const;
 
 // The 7 legacy files other than settings.json itself (LEGACY_FILES minus its
@@ -104,7 +103,6 @@ function writeFixture(dataDir: string, workspaceRoot: string): void {
 		billionContext: { "1": { on: false } },
 		delegates: { "2": { on: false } },
 		explicitStops: { "1": true, "3": true },
-		codemodeNarrowed: { "2": true },
 	});
 	writeJson(dataDir, "reviews.json", [355, 369]);
 	// loadTitles returns a plain-object chats.json as-is.
@@ -256,7 +254,7 @@ test("retire with sources but no migration aborts and leaves files/keys intact",
 		}
 		const settings = readSettings(dataDir);
 		assert.equal(settings.maxSubagents, 7);
-		assert.ok("chatModels" in settings && "codemodeNarrowed" in settings, "retired settings keys intact after abort");
+		assert.ok("chatModels" in settings, "retired settings keys intact after abort");
 	} finally {
 		backend.close();
 	}

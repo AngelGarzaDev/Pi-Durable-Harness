@@ -24,7 +24,6 @@ import type { ChatModelSettings } from "./chats/chat-model.js";
 import type { ChatStateBackend } from "./chats/chat-state-db.js";
 import type { ChatStateStore } from "./chats/chat-state.js";
 import type { Titles } from "./chats/chats.js";
-import type { CodemodeNarrowedSettings } from "./chats/codemode-narrowed.js";
 import type { Config } from "./lib/config.js";
 import type { ConversationIndex } from "./chats/conversation-index.js";
 import type { DelegateSettings } from "./extensions/delegate/settings.js";
@@ -92,7 +91,6 @@ export interface OpenedAppContext {
 	chatFolders: ChatFolders;
 	workspaceConfigs: WorkspaceConfigs;
 	subagentParents: SubagentParents;
-	narrowed: CodemodeNarrowedSettings;
 	reviews: ReviewSettings;
 	thinking: ThinkingSettings;
 	keepGoing: KeepGoingSettings;

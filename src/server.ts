@@ -53,7 +53,7 @@ import { checkChatInstructions, saveChatInstructions } from "./chats/chat-instru
 import { FolderRules, loadLegacyRules, saveLegacyRules } from "./folders/folder-rules.js";
 import { pinnedMove, pinnedSet, saveFolderPins } from "./folders/folder-pins.js";
 import { pruneChatActivity, saveChatActivity, stampChatActivity } from "./chats/chat-activity.js";
-import { checkWorkspaceConfig, codemodeOnFor, mcpDisabledFor, resolveSettings, saveWorkspaceConfigs } from "./folders/workspace-config.js";
+import { checkWorkspaceConfig, mcpDisabledFor, resolveSettings, saveWorkspaceConfigs } from "./folders/workspace-config.js";
 import { planFolderDelete } from "./folders/delete-plan.js";
 import { planFolderRename } from "./folders/rename-plan.js";
 import { readMcpConfig } from "./integrations/mcp-config.js";
@@ -85,7 +85,6 @@ const backend = pre.backend;
 const chatFolders = pre.chatFolders;
 const workspaceConfigs = pre.workspaceConfigs;
 const subagentParents = pre.subagentParents;
-const narrowed = pre.narrowed;
 const reviews = pre.reviews;
 const thinking = pre.thinking;
 const keepGoing = pre.keepGoing;
@@ -113,9 +112,6 @@ const opened = await openHarness({
 		// the subagent parent, not a record parent). The startup fill later in this module
 		// replaces this with the scanned record when the closure fires during harness resume.
 		conversationIndex.add({ id: Number(childId), parentId: null, taskOwned: true });
-		// A delegate child of a codemode-narrowed parent starts narrowed too (it inherits the parent's
-		// agent, modelTools array included, so the guarded restore must fire for it as well).
-		if (narrowed.isNarrowed(parentId)) narrowed.set(childId);
 		},
 		harnessSettings: pre.harnessSettings,
 	});
@@ -174,7 +170,6 @@ const ctx: AppContext = {
 	chatFolders: pre.chatFolders,
 	workspaceConfigs: pre.workspaceConfigs,
 	subagentParents: pre.subagentParents,
-	narrowed: pre.narrowed,
 	reviews: pre.reviews,
 	thinking: pre.thinking,
 	keepGoing: pre.keepGoing,
@@ -323,12 +318,8 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 		browser: internetOn(folder) && !voiceNoTools,
 		rea: reaOn,
 		android: androidOn,
-		codemode: codemodeOnFor(workspaceConfigs[folder]) && !voiceNoTools,
 		codemodeFunnel,
 		billionContextFunnel,
-		codemodeWasNarrowed: narrowed.isNarrowed(String(id)),
-		onCodemodeNarrowed: () => narrowed.set(String(id)),
-		onCodemodeRestored: () => narrowed.clear(String(id)),
 	});
 }
 // REA is on only when the folder explicitly lists it in enabledMcp (opt-in, off for legacy folders).
@@ -922,7 +913,6 @@ async function workspaceReply(folder: string): Promise<ServerMessage> {
 		effective: { provider: providerOf(effective), modelId: effective.modelId, contextLimit: effective.contextLimit, maxTurns: effective.maxTurns },
 		warning: effective.warning ?? null,
 		voiceTools: cfg.voiceTools === true,
-		codemode: codemodeOnFor(cfg),
 		scope: cfg.scope ?? "folder",
 		internet: cfg.internet === true,
 		// The portal's own entry only holds the connection; switches are on its ssh-<host> entries.
