@@ -438,7 +438,28 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 				const handle = (await runtime.conversation(runtime.conversationId, context))!;
 				await runtime.commit(async (tx) => {
 					if (stoppedHere()) return park();
-					await handle.admit(tx, { type: "input", content: delegateReportText(task.input), whenBusy: "steer", onAbort: "keep", requestId: `delegate-report:${task.input.runId}` });
+					await handle.admit(tx, {
+						type: "input",
+						content: delegateReportText(task.input),
+						whenBusy: "steer",
+						onAbort: "keep",
+						requestId: `delegate-report:${task.input.runId}`,
+						// Entry data rides pi.inbox onto the committed pi.user entry (the WA-FIX steer
+						// precedent), so the browser can tell a delivered delegate report from a user
+						// message and render it as a closed subagent row, never a full user box.
+						entry: {
+							kind: "pi.user",
+							data: {
+								whenBusy: "steer",
+								delegateReport: {
+									agent: task.input.agent,
+									status: task.input.status,
+									runId: task.input.runId,
+									...(task.input.conversationId !== undefined ? { conversationId: task.input.conversationId } : {}),
+								},
+							},
+						},
+					});
 					return { status: "terminal" as const, outcome: { status: "completed" as const, result: { reported: true } } };
 				}, context);
 			},

@@ -57,6 +57,46 @@ export function delegateResultLabel(info) {
 	return `result delegate${info.agent ? ` · ${info.agent}` : ""} ${mark}`;
 }
 
+// The one-line summary of a background delegate's delivered report, and the detector that finds
+// one in the transcript. Primary shape: the reporter's entry data (tool.ts stamps
+// {delegateReport:{agent,status,runId,conversationId?}} on the pi.user entry it admits), so a
+// delivered report renders as a closed subagent row, never as a full user message box. Fallback:
+// the anchored "[Background subagent " text prefix the reporter has always used — display-only
+// (the server already trusts that prefix when tagging queued reports, steer.ts), so a spoofed
+// prefix can at worst relabel a row in this browser, never change what the agent receives.
+export function delegateReportLabel(info) {
+	const agent = typeof info?.agent === "string" && info.agent ? info.agent : "subagent";
+	const raw = typeof info?.status === "string" && info.status ? info.status : "finished";
+	return `Subagent ${agent} ${raw === "done" ? "finished" : raw}`;
+}
+
+export function delegateReportInfo(entry, text) {
+	const data = entry?.data && typeof entry.data === "object" && !Array.isArray(entry.data) ? entry.data : null;
+	const d = data?.delegateReport && typeof data.delegateReport === "object" && !Array.isArray(data.delegateReport) ? data.delegateReport : null;
+	if (d) {
+		const agent = typeof d.agent === "string" && d.agent ? d.agent : null;
+		const status = typeof d.status === "string" && d.status ? d.status : null;
+		if (agent || status) {
+			let conversationId = null;
+			if (typeof d.conversationId === "number" && Number.isFinite(d.conversationId)) conversationId = d.conversationId;
+			else if (typeof d.conversationId === "string" && /^\d+$/.test(d.conversationId)) conversationId = Number(d.conversationId);
+			const runId = typeof d.runId === "string" && d.runId ? d.runId : null;
+			const info = { agent, status, runId, conversationId };
+			return { ...info, label: delegateReportLabel(info) };
+		}
+	}
+	if (typeof text === "string" && text.startsWith("[Background subagent ")) {
+		const m = text.match(/^\[Background subagent ([^\s\]]+) ([^\]]+)\] Run ([^\s.,]+)/);
+		if (m) {
+			const info = { agent: m[1], status: m[2], runId: m[3], conversationId: null };
+			const cm = text.split("\n", 1)[0].match(/child chat (\d+)/); // header line only: the answer body may mention other chats
+			if (cm) info.conversationId = Number(cm[1]);
+			return { ...info, label: delegateReportLabel(info) };
+		}
+	}
+	return null;
+}
+
 // Indentation icon for a running-subagent line above the composer: a double chevron, deliberately
 // different from the sidebar's fork prefix (↳ in app.js renderChats) so a subagent line never reads
 // as a branched/forked chat. Rendered aria-hidden; the line's text carries the meaning.
