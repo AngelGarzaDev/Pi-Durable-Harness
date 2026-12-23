@@ -211,7 +211,7 @@ User task 2026-12-22: with the interim/final distinction landed (PR #570), the u
 - Build: `public/app.css` — `.run` gains `border-left: 2px solid var(--line); padding-left: .8rem;`, `.run-steps` `border-left: 1px solid var(--line)` becomes `border-left: 0` (margin/padding unchanged, so step indentation survives); extend `tests/assistant-phases.test.ts` pins.
 - Acceptance: targeted tests green (assistant-phases, messages-ui, main-area, incremental-render, css-tokens, css-parts, phone-ui, a11y-ui, run-view); full suite vs 22-fail container baseline; independent reviewer on the diff before merge.
 
-## (found while working) Mid-task tool-restricted turn looks like a stop — log the restriction, surface it, preserve continuation [ ] (items (1)+(2) landed PR #584; (3) open)
+## (found while working) Mid-task tool-restricted turn looks like a stop — log the restriction, surface it, preserve continuation [~] agent_a agent/a-keep-going-awaiting (items (1)+(2) landed PR #584; (3) open — awaiting-user evidence 2026-12-22, card KEEP-GOING-AWAITING)
 
 ## Settings window makes the cursor laggy (full-viewport backdrop blur) [x] agent_a agent/a-settings-lag — MERGED PR #583 (merge ff80f5ef25403ad161aef905d773f1464727aa27, pinned head 5a3290c371b6174dbad982bd1c5b58bc7ae2109f)
 
@@ -236,6 +236,8 @@ Build on `agent/b-provider-log` (lead decisions 2026-12-22): new `src/extensions
 - Acceptance: a fixture reproduces a tool-restricted turn and the log line names the reason; the user-visible surface shows the restriction (or the explicit parked state); continuation happens without a user nudge (or the parked state is unmistakable); targeted + full suites green vs the 22-fail container baseline (CI authoritative for typecheck); independent reviewer on the diff before merge.
 
 Landed 2026-12-22: items (1)+(2) merged in PR #584 (merge `ac6409ff2b9407759f4bd9d2cd297395e2b46c84`, pinned head `d725c9c1110f495b38b99d8b21c7f2df1d03a408` including two keep-both merge updates from main). `provider-request` logging is live in `src/extensions/provider-request-log/extension.ts` (explicit `tool_choice=none` renders `toolChoice=none`, distinct from absent; reviewer MAJOR fixed with regression tests) and the cap-note wiring is pinned by a `KeepGoingStopTask.note` test. Item (3) — continuation contract — remains open pending real log data from an occurrence; do not rebuild (1)/(2) without new evidence.
+
+Evidence 2026-12-22 (agent_a, owner bug in chat: "Keep Going appears to be interfering with the flow of conversations. This conversation is an example."): new occurrence — the assistant asked the user for bug details (blocked/needs-user ⇒ no DONE per `KEEP_GOING_PROMPT`) and the hook prodded `[Keep going]` instead of waiting. Cause code-confirmed: `decideKeepGoing` (`src/agent/keep-going.ts`) continues every non-DONE answer under the cap; no awaiting-user case exists. Fix carded as KEEP-GOING-AWAITING (`docs/agents/cards/KEEP-GOING-AWAITING.md`, bug `docs/bugs/keep-going-interferes-awaiting-user.md`): pure last-line `asksUser` → new stop `awaiting` (done→empty→awaiting→cap→continue), touching `keep-going-hook.ts`, `review.ts`, `keep-going-view.js`. This supplies item-(3) evidence without rebuilding (1)/(2).
 
 ## Subagent responses collapse to a single line by default [x] agent_b agent/b-subagent-collapse — MERGED PR #576 (merge dab5770759c5f9a627c277b66fdfcd498fd6ccd3, pinned head 693270a303025d169b10c5df8d4db522d16968bc)
 
