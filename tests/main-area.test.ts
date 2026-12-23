@@ -99,11 +99,12 @@ test("ALIGN-FIX: every kind row is icon + one .kind-body, Work card shares the c
 	assert.ok(css.includes(`.entry > .kind-you, .entry > .kind-spoken, .entry > .kind-steer, .entry > .kind-answer, .entry > .kind-note, .entry > .kind-thinking, .entry > .kind-subagent, .entry > .assistant.kind-error { ${kindGrid}`), "kind rows use the 36px gutter grid");
 	assert.ok(css.includes(`.run-row { ${kindGrid}`), "the Work row uses the identical gutter grid (same column-2 left edge)");
 	assert.ok(css.includes(".kind-body { grid-column: 2;"), "kind bodies are pinned to column 2");
-	// Item 3: a wrapping flex transcript must not stretch its lines over a short
-	// chat empty height; rows stack at the top. The empty state alone restores
-	// the single-line stretch (reviewer MEDIUM: cross-axis margin:auto needs a
-	// full-height line to centre the placeholder vertically).
-	assert.match(css, /#transcript \{[^}]*align-content: flex-start; align-items: flex-start;/, "#transcript packs its lines at the top (no stretch)");
-	assert.match(css, /#transcript:empty \{ align-content: stretch; \}/, "empty transcript restores line stretch so the placeholder can centre");
-	assert.match(css, /#transcript:empty::before \{[^}]*margin: auto;/, "empty-state ::before centres with margin auto within the stretched line");
+	// Item 3: rows must not stretch over a short chat empty height; they stack
+	// at the top. Merge-update: SCROLL-UP-FIX (PR #618) reverted #transcript to
+	// column flex — column stacking packs rows at the top with no wrap lines to
+	// stretch, and the empty placeholder centres via main-axis margin:auto.
+	// The row/wrap align-content pins were adapted to the column mechanism.
+	assert.match(css, /#transcript \{[^}]*display: flex; flex-direction: column;/, "#transcript is column flex (rows stack at the top, no wrap stretch)");
+	assert.doesNotMatch(css, /#transcript \{[^}]*flex-wrap:/, "no wrap lines remain to stretch over a short chat");
+	assert.match(css, /#transcript:empty::before \{[^}]*margin: auto;/, "empty-state ::before centres with margin auto on the column main axis");
 });
