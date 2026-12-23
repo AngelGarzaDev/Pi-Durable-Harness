@@ -1397,6 +1397,12 @@ function render(entries, conversationId, versions) {
 					if (it.cls === "thinking") {
 						const det = document.createElement("details");
 						det.className = "thinking-row";
+						// Expanded by default (owner ask): entries are append-only, so a thinking
+						// block lands whole when its model step commits — open shows it immediately
+						// instead of hiding it behind a click. Show modes hide .kind-thinking
+						// outside Everything; within a session a manual collapse persists on the
+						// reused node (until a conversation switch clears the block cache).
+						det.open = true;
 						const sum = document.createElement("summary");
 						sum.textContent = it.redacted ? it.label : `${it.label} · ${it.lines} line${it.lines === 1 ? "" : "s"}`;
 						det.appendChild(sum);
