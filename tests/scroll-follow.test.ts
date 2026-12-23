@@ -134,6 +134,14 @@ test("app.js wires the load-earlier path (scroll listener, request, handler arm)
 	assert.match(app, /appState\.earlierRequestId === requestId/);
 	assert.match(app, /appState\.earlierGens\.get\(rid\)/);
 	assert.match(app, /if \(appState\.earlierRequestId === null\) maybeLoadEarlier\(\)/);
+	assert.match(app, /const unknownRid = rid !== undefined && fetchGeneration === undefined;/);
+	assert.match(app, /if \(!isCurrent && appState\.earlierRequestId !== null\) return;/);
+	assert.match(app, /appState\.earlierGens\.set\(requestId, fetchGeneration\)/);
+	assert.match(app, /appState\.earlierGens\.delete\(rid\)/);
+	assert.match(app, /if \(isCurrent\) \{ appState\.earlierRequestId = null; appState\.earlierLoading = false; \}/);
+	assert.match(app, /switchingToFull\) \{ appState\.earlierRequestId = null; appState\.earlierLoading = false; \}/);
+	assert.match(app, /switchingConversation\) \{ appState\.earlierRequestId = null; appState\.earlierLoading = false; \}/);
+	assert.ok(app.indexOf("if (switchingToFull) { appState.earlierRequestId = null;") < app.indexOf("const wasLoadingEarlier = appState.earlierRequestId !== null;"), "wasLoadingEarlier is read after the conversation-switch slot free");
 	assert.match(app, /if \(!wasLoadingEarlier\) maybeLoadEarlier\(\)/);
 	assert.match(app, /const droppedFront = Array\.isArray\(msg\.droppedIds\)/);
 	assert.match(app, /if \(droppedFront\) maybeLoadEarlier\(\)/);
@@ -144,6 +152,6 @@ test("app.js wires the load-earlier path (scroll listener, request, handler arm)
 	assert.equal(earlierSeg.split("maybeLoadEarlier()").length - 1, 2, "earlier handler re-triggers only on discard and on changed-chain");
 	assert.ok(earlierSeg.indexOf("maybeLoadEarlier()") < earlierSeg.indexOf("prependEarlier("), "discard re-trigger precedes the prepend");
 	assert.ok(earlierSeg.indexOf("if (!applied.changed) return;") < earlierSeg.lastIndexOf("maybeLoadEarlier()"), "chain re-trigger is after the no-change return");
-	assert.match(app, /fetchGeneration !== viewPatchStore\.generation\(\)\) \{[\s\S]{0,400}if \(appState\.earlierRequestId === null\) maybeLoadEarlier\(\)/);
+	assert.match(app, /fetchGeneration !== viewPatchStore\.generation\(\)\)\) \{[\s\S]{0,400}if \(appState\.earlierRequestId === null\) maybeLoadEarlier\(\)/);
 	assert.match(app, /appState\.lastTop = out\.scrollTop;[\s\S]{0,300}chain the next page/);
 });

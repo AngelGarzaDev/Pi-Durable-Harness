@@ -40,6 +40,10 @@ test("ws-request: a caller-supplied requestId is respected; invalid ones fall ba
 	assert.equal(JSON.parse(sent[2]).requestId, "id-2", "non-string caller id falls back to the injected id");
 	requester.settle({ type: "view-earlier", requestId: "id-2" });
 	await numeric;
+	const tooLong = requester.request({ type: "chat.earlier", requestId: "x".repeat(129) });
+	assert.equal(JSON.parse(sent[3]).requestId, "id-3", "over-long caller id falls back to the injected id");
+	requester.settle({ type: "view-earlier", requestId: "id-3" });
+	await tooLong;
 });
 
 test("ws-request: ids are per-request and out-of-order settles resolve/reject the right promises", async () => {

@@ -2379,8 +2379,8 @@ function onViewMessage(msg) {
 	// any in-flight earlier page is stale: it is judged by its own fetch
 	// generation in onViewEarlierMessage; only a conversation switch frees
 	// the slot here, so a same-chat page still discard-retries on arrival.
-	const wasLoadingEarlier = appState.earlierRequestId !== null;
 	if (switchingToFull) { appState.earlierRequestId = null; appState.earlierLoading = false; }
+	const wasLoadingEarlier = appState.earlierRequestId !== null;
 	// Arch E2: a full view rebaselines the patch store at msg.seq; renders use the store's
 	// reconstructed entries (deep-equal to msg.view.entries).
 	const applied = viewPatchStore.applyFull(msg.conversationId, msg.seq, msg.view.entries, msg.live ?? null);
@@ -2505,7 +2505,11 @@ function onViewEarlierMessage(msg) {
 	// landed while the scan was in flight) must not prepend below the new
 	// window — it would leave a silent gap. Ignore it without touching
 	// hasEarlier; the full view that rebaselined us recomputed that flag.
-	if (fetchGeneration !== undefined && fetchGeneration !== viewPatchStore.generation()) {
+	// A present-but-unknown rid (its fetch-generation record evicted from
+	// the FIFO cap, or never recorded) cannot be judged safe either, so it
+	// discards the same way rather than prepending fail-open.
+	const unknownRid = rid !== undefined && fetchGeneration === undefined;
+	if (unknownRid || (fetchGeneration !== undefined && fetchGeneration !== viewPatchStore.generation())) {
 		// Discarded against the new baseline: retry immediately against it —
 		// a reader parked at the top gets no scroll event to retry from.
 		if (appState.earlierRequestId === null) maybeLoadEarlier();
