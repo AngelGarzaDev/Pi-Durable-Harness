@@ -269,4 +269,4 @@ Owner 2026-12-22: full freedom on the design; mockup is the owner's Design canva
 
 Landed on agent/b-workarea, merged PR #592 (merge 7be63f97ee59fa7f6f780d7c966da7fe9d21142e, pinned 97a1f47a9144953a57b4bc234e2c6f7e5e6358cc, CI test+compose-config success). Independent reviewer CHANGES-REQUESTED on the full diff; all findings fixed. Note: the WA-6 "steered mid-run" tag is ready (kind/CSS/dock) but unreachable today — the app never writes whenBusy/mode=steer onto appended entries, so steered entries are indistinguishable (defensive detection in items(); see NOTES WA-6).
 
-- [~] agent_b agent/b-wa-fix WA-FIX close the three gaps left after WORKAREA (undefined --mono token, no Work gutter icon, steer tag unreachable) — Depends: nothing — cards/WA-FIX.md
+- [x] WA-FIX close the three gaps left after WORKAREA (undefined --mono token, no Work gutter icon, steer tag unreachable) — Depends: nothing — cards/WA-FIX.md — agent_b done: PR #595 merged d0f6d8c0c6d0b248b0302c888b0aae5031680ce6, pinned head abed3bcb39de3c109754ababf11049bd461547a8 (gap 3 entry correction: InputEntry requires kind, so steer submits carry {kind:"pi.user", data:{whenBusy:"steer"}} — see NOTES)
