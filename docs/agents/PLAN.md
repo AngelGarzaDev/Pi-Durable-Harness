@@ -275,7 +275,7 @@ Found 2026-12-22 by the independent reviewer of `agent/b-subagent-collapse` (fin
 
 ## Unable to scroll up to older messages in conversation view (owner bug 2026-12-23) [~] agent_c agent/c-scroll-up-fix
 
-- [~] SCROLL-UP-FIX the reader can scroll up and page in older messages — Depends: nothing
+- [x] SCROLL-UP-FIX the reader can scroll up and page in older messages — Depends: nothing — MERGED PR #618 (merge 8ab247866e0a628f4fad45c0dd02a748ce213946, pinned head 45cde7206f466156c75f3a38593f35cdd392426f, CI test+compose-config success at pinned head)
   - Depends on: nothing.
   - Needs: root cause. Owner report verbatim: "When in conversation view, I am unable to scroll up to view older messages." Lead-verified so far: `oldestEntryId()` returns the original entry id (public/view-patch.js), and `chat.earlier` validation requires a safe-integer `beforeEntryId` (src/ws/validate.ts:25), so the request shape is satisfiable. Client seams: follow rule (public/scroll-follow.js), scroll listener + load-earlier trigger (public/app.js ~974, ~988-1002), render scroll restore (public/app.js ~1634-1636), earlier-page handler (public/app.js ~2462-2489). Diagnose among: follow trap during streaming renders, CSS height/overlay, paging failure.
   - Build: smallest fix in the owning layer (public/scroll-follow.js / public/app.js / public/app.css, or server paging if evidence proves it) plus regression tests (tests/scroll-follow.test.ts and/or targeted statics). No protocol change unless the paging contract itself is broken — then stop the card and record it under Needs the user instead.
