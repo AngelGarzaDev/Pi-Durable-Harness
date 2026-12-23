@@ -144,6 +144,12 @@
 - Known failures: 22 container-baseline fails only; local typecheck public-loose capture.js discrepancy pre-existing on main.
 - Needs the user: (1) redeploy the runner image from `main` for BASH-FETCH to take effect (agents never deploy). (2) Voice device QA for L1/B1 (umbrella gate, owners' speakers). Production 8787/8790 untouched; merging deploys nothing.
 
+## agent_c (2026-12-23) — BC-P2a CLOSED (PR #607 merged 480ce47c130f2c1ef35baedc1a0ec6c551c9c376, pinned head bad25e802652b9c797d76d4d09259c677824746a, CI green); this record PR closes STATE/card
+- Done: rich acp_status ranges enumeration in src/extensions/billion-context/tools.ts (candidateRuns from analyzeUnfolded pendingT1 definition; StatusSummary.foldRanges computed in buildSuggestion with summaryMass derived from it; acp_status capped lists + description clause). Tests: bc-tier-nudge BC-P2a units (folded/protected/sub-threshold/single-entry/tie-break/trim), bc-tools description+faux output pins.
+- Reviews and gates: independent reviewer APPROVE-WITH-NOTES (first report garbled in transit, re-briefed clean — NOTES); dedupe + extra pins applied from its notes. Targeted 27/27, all bc-* 134/134, full 2345/2287/22-fail baseline. PR #607 merged at pinned head, verified ancestor of origin/main.
+- How to run/test: node --import tsx --test tests/bc-tier-nudge.test.ts tests/bc-tools.test.ts tests/bc-refs-note.test.ts; full vs 22 known container fails.
+- Needs the user: nothing for BC-P2a. Carried: BC-P2 remaining subitems need owner specs/design (NOTES); U1 slot or waiver; formatter decision; host prompt templates. Prod untouched; merging deploys nothing.
+
 ## agent_c (2026-12-23) — Lingering items sweep in flight on agent/c-lingering-docs (off origin/main a2053da); TURN-FIX closed entry follows
 - Current task: owner request to complete lingering items — sweep of every open PLAN item on main a2053da (voice U1, Arch PR8 formatter half, BC-P2 defers, agent-prompt/WORKFLOW path item, LIVE-STREAM LS-1..4, stale PROV1 heading claim).
 - Done in this PR so far: agent-prompt item resolved repo-side (tracked active docs verified clean of the old docs/WORKFLOW.md pointer — only archives/frozen redesign trial doc retain it; the gitignored AGENTS.md in this checkout corrected: 3 WORKFLOW paths to docs/agents/WORKFLOW.md, structural-rules claim now points to RULES.md/WORKFLOW.md/src/server.ts TYPES); PROV1 heading claim ticked [x] (card already merged PR #587).
