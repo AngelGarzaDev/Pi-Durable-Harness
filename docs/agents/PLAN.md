@@ -268,9 +268,9 @@ Found 2026-12-22 by the independent reviewer of `agent/b-subagent-collapse` (fin
 - Build: `public/app.js` thinking builder branch only — `det.open = true` at build: each step's thinking appears expanded the moment the step commits (step-granular visibility during a run); within a session a manual collapse persists on the reused cached node until a conversation switch clears the cache. Subagent report rows stay closed. No CSS/server change. Token-level streaming is the follow-up card below.
 - Acceptance: messages-ui WA-3 pin updated same-strength (branch-anchored open-by-default pin; subagent branch slice never opens); targeted green (messages-ui, assistant-phases, kind-tags, show-filter, css-tokens, phone-ui); full suite vs 22-fail baseline; independent reviewer before merge (CHANGES-REQUESTED on wording/pins, recorded first in NOTES, fixed pre-merge); PR with pinned-head CI green merged via `github_merge`; closeout ticks this card. No deploy; prod untouched.
 
-## (owner) Live thinking and reply text in the work area [~] agent_b agent/b-live-stream
+## (owner) Live thinking and reply text in the work area [x] agent_b agent/b-live-stream — MERGED PR #609 (merge 2164cfb936d1d6ebc17d728c45b883275ce6ff47, pinned 7260132b11a6f740a17131e47e3014c4bd2ed647) — owner ask 2026-12-23: "Implement Live Stream".
 
-- [ ] LIVE-STREAM live partial forwarding through the view protocol (LS-1 projection, LS-2 protocol and patch deltas, LS-3 browser live block, LS-4 limits) — Depends: nothing — cards/LIVE-STREAM.md
+- [x] LIVE-STREAM live partial forwarding through the view protocol (LS-1 projection, LS-2 protocol and patch deltas, LS-3 browser live block, LS-4 limits) — Depends: nothing — cards/LIVE-STREAM.md
 
 ## (owner) Readable main work area: tell every kind of line apart [x] agent_b PR #592 merged 7be63f97ee59fa7f6f780d7c966da7fe9d21142e pinned 97a1f47a9144953a57b4bc234e2c6f7e5e6358cc
 
