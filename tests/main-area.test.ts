@@ -84,3 +84,24 @@ test("messages have a hover action row for Branch from here", () => {
 	assert.ok(app.includes('actions.className = "entry-actions"'), "the branch button sits in an actions row");
 	assert.match(css, /\.entry:hover \.entry-actions, \.entry-actions:focus-within \{ opacity: 1; \}/);
 });
+
+test("ALIGN-FIX: every kind row is icon + one .kind-body, Work card shares the column-2 left edge, short chats stack at the top", () => {
+	// Item 1: the shared kindRow helper is the only builder of kind rows in app.js —
+	// committed branches and the live block all append [icon, .kind-body] through it.
+	assert.match(app, /function kindRow\(kind, \.\.\.children\) \{/, "kindRow helper exists");
+	assert.match(app, /bodyWrap\.className = "kind-body";\s*\n\tbodyWrap\.append\(\.\.\.children\)/, "kindRow wraps every child in the single .kind-body");
+	assert.ok((app.match(/kindRow\(it\.kind,/g) ?? []).length >= 5, "all five committed branches (assistant, thinking, subagent report, user, other) build via kindRow");
+	assert.ok(app.includes('kindRow("thinking", det)') && app.includes('kindRow("note", role, body)'), "both live sections build via kindRow");
+	assert.doesNotMatch(app, /div\.append\(kindSpan, (?!bodyWrap)/, "no builder appends an unwrapped body beside the icon");
+	// Item 2 (structure pin): the Work row grid template is byte-identical to the
+	// kind-row grid template, so the card's left edge equals a .kind-body's left edge.
+	const kindGrid = "display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px;";
+	assert.ok(css.includes(`.entry > .kind-you, .entry > .kind-spoken, .entry > .kind-steer, .entry > .kind-answer, .entry > .kind-note, .entry > .kind-thinking, .entry > .kind-subagent, .entry > .assistant.kind-error { ${kindGrid}`), "kind rows use the 36px gutter grid");
+	assert.ok(css.includes(`.run-row { ${kindGrid}`), "the Work row uses the identical gutter grid (same column-2 left edge)");
+	assert.ok(css.includes(".kind-body { grid-column: 2;"), "kind bodies are pinned to column 2");
+	// Item 3: a wrapping flex transcript must not stretch its lines over a short
+	// chat empty height; rows stack at the top and the empty state still centres
+	// via its margin:auto.
+	assert.match(css, /#transcript \{[^}]*align-content: flex-start; align-items: flex-start;/, "#transcript packs its lines at the top (no stretch)");
+	assert.match(css, /#transcript:empty::before \{[^}]*margin: auto;/, "empty-state ::before still centres with margin auto");
+});

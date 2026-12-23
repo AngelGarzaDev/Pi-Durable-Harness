@@ -1074,12 +1074,39 @@ function renderToolRow(it) {
 	return row;
 }
 
+// One kind row shape (ALIGN-FIX item 1): a .kind-icon span for the 36px gutter
+// column plus ONE .kind-body wrapper (grid column 2) holding the row content.
+// Every builder that renders a kind row — committed entries in render() and the
+// live-generation block in buildLiveBlock() — must go through this helper, so a
+// row can never again place its body unwrapped in the icon column.
+function kindRow(kind, ...children) {
+	const kindSpan = document.createElement("span");
+	kindSpan.className = "kind-icon";
+	kindSpan.setAttribute("aria-hidden", "true");
+	kindSpan.innerHTML = kindIcon(kind);
+	const bodyWrap = document.createElement("div");
+	bodyWrap.className = "kind-body";
+	bodyWrap.append(...children);
+	return [kindSpan, bodyWrap];
+}
+
 // One collapsed run: a summary line over the steps, each step keeping its full tool rows below.
 function renderRun(items) {
 	const steps = pairSteps(items);
 	const summary = summarizeRun(steps);
 	const work = formatWorkSummary(summary);
 	if (!work.label) return null;
+	// ALIGN-FIX item 2: the Work card sits in grid column 2 like every other
+	// row's .kind-body, with its icon alone in the 36px gutter. The wrapper row
+	// carries kind-work/run-has-error so Show-mode hiding catches the whole row;
+	// the details inside keeps the frame/tint/amber bar.
+	const row = document.createElement("div");
+	row.className = "run-row kind-work";
+	if (summary.errors > 0) row.classList.add("run-has-error");
+	const icon = document.createElement("span");
+	icon.className = "kind-icon run-icon";
+	icon.setAttribute("aria-hidden", "true");
+	icon.innerHTML = kindIcon("work");
 	const run = document.createElement("details");
 	run.className = "run kind-work";
 	if (summary.errors > 0) run.classList.add("run-has-error");
@@ -1091,10 +1118,6 @@ function renderRun(items) {
 	});
 	const head = document.createElement("summary");
 	head.className = "run-summary";
-	const icon = document.createElement("span");
-	icon.className = "kind-icon run-icon";
-	icon.innerHTML = kindIcon("work");
-	head.appendChild(icon);
 	const summaryText = document.createElement("span");
 	summaryText.className = "run-text";
 	const labelParts = work.label.split(" · ");
@@ -1155,7 +1178,8 @@ function renderRun(items) {
 		stepsEl.appendChild(stepEl);
 	}
 	run.append(head, stepsEl);
-	return run;
+	row.append(icon, run);
+	return row;
 }
 
 // WA-7 show filter: mode per chat (localStorage, guarded in show-filter.js), applied as a
@@ -1251,11 +1275,7 @@ function buildLiveBlock(live) {
 	const box = document.createElement("div");
 	box.className = "entry live-entry";
 	for (const b of liveBlocksOf(live)) {
-		const kindSpan = document.createElement("span");
-		kindSpan.className = "kind-icon";
-		kindSpan.setAttribute("aria-hidden", "true");
 		if (b.kind === "thinking") {
-			kindSpan.innerHTML = kindIcon("thinking");
 			const div = document.createElement("div");
 			div.className = "thinking kind-thinking";
 			const det = document.createElement("details");
@@ -1270,10 +1290,9 @@ function buildLiveBlock(live) {
 				pre.textContent = b.text;
 				det.appendChild(pre);
 			}
-			div.append(kindSpan, det);
+			div.append(...kindRow("thinking", det));
 			box.appendChild(div);
 		} else {
-			kindSpan.innerHTML = kindIcon("note");
 			const div = document.createElement("div");
 			div.className = "assistant interim kind-note live-text";
 			const role = document.createElement("div");
@@ -1283,7 +1302,7 @@ function buildLiveBlock(live) {
 			body.className = "md";
 			body.innerHTML = renderMarkdown(b.text);
 			enhanceCode(body);
-			div.append(kindSpan, role, body);
+			div.append(...kindRow("note", role, body));
 			box.appendChild(div);
 		}
 	}
@@ -1458,10 +1477,6 @@ function render(entries, conversationId, versions) {
 				}
 				const div = document.createElement("div");
 				div.className = it.cls + (it.phase ? ` ${it.phase}` : "") + ` ${kindClass(it.kind)}`;
-				const kindSpan = document.createElement("span");
-				kindSpan.className = "kind-icon";
-				kindSpan.setAttribute("aria-hidden", "true");
-				kindSpan.innerHTML = kindIcon(it.kind);
 				if (it.cls === "assistant") {
 					const role = document.createElement("div");
 					role.className = "role";
@@ -1470,10 +1485,7 @@ function render(entries, conversationId, versions) {
 					body.className = "md";
 					body.innerHTML = renderMarkdown(it.text);
 					enhanceCode(body);
-					const bodyWrap = document.createElement("div");
-					bodyWrap.className = "kind-body";
-					bodyWrap.append(role, body);
-					div.append(kindSpan, bodyWrap);
+					div.append(...kindRow(it.kind, role, body));
 					if (it.speak) copyButtons.push(copyButton(it.text));
 				} else {
 					if (it.cls === "thinking") {
@@ -1494,10 +1506,7 @@ function render(entries, conversationId, versions) {
 							pre.textContent = it.text;
 							det.appendChild(pre);
 						}
-						const bodyWrap = document.createElement("div");
-					bodyWrap.className = "kind-body";
-					bodyWrap.appendChild(det);
-					div.append(kindSpan, bodyWrap);
+						div.append(...kindRow(it.kind, det));
 					} else if (it.kind === "subagent" && it.report) {
 						const det = document.createElement("details");
 						det.className = "subagent-report-row";
@@ -1532,13 +1541,8 @@ function render(entries, conversationId, versions) {
 							};
 							topRow.appendChild(openBtn);
 						}
-						const bodyWrap = document.createElement("div");
-						bodyWrap.className = "kind-body";
-						bodyWrap.appendChild(topRow);
-						div.append(kindSpan, bodyWrap);
+						div.append(...kindRow(it.kind, topRow));
 					} else {
-						const bodyWrap = document.createElement("div");
-						bodyWrap.className = "kind-body";
 						if (it.cls === "user") {
 							const msgLabel = document.createElement("div");
 							msgLabel.className = "msg-label";
@@ -1555,11 +1559,10 @@ function render(entries, conversationId, versions) {
 							const msgText = document.createElement("div");
 							msgText.className = "msg-text";
 							msgText.textContent = it.text;
-							bodyWrap.append(msgLabel, msgText);
+							div.append(...kindRow(it.kind, msgLabel, msgText));
 						} else {
-							bodyWrap.textContent = it.text ? `${it.label}: ${it.text}` : it.label;
+							div.append(...kindRow(it.kind, it.text ? `${it.label}: ${it.text}` : it.label));
 						}
-						div.append(kindSpan, bodyWrap);
 					}
 				}
 				box.appendChild(div);

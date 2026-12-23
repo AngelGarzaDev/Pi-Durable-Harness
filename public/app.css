@@ -389,7 +389,7 @@ body.focus-mode #main { --col: 64rem; }
 #main > #updatebar { margin: .6rem 1rem 0; border-radius: var(--radius-sm); }
 
 /* transcript: scrolls across the whole main column, content stays in the centred column */
-#transcript { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 1.25rem 1.5rem 1rem; display: flex; flex-direction: row; flex-wrap: wrap; scroll-behavior: smooth; }
+#transcript { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 1.25rem 1.5rem 1rem; display: flex; flex-direction: row; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; scroll-behavior: smooth; }
 #transcript > * { width: 100%; max-width: var(--col); margin-left: auto; margin-right: auto; flex: none; }
 #transcript > .entry-pill { width: auto; max-width: none; flex: 0 1 auto; }
 #transcript:empty::before { content: "What are we working on?"; margin: auto; color: var(--muted); font-size: var(--fs-hero); font-weight: 500; letter-spacing: -.01em; }
@@ -532,7 +532,9 @@ details.tool[open] .tool-sum { visibility: hidden; }
 .run-summary { font-family: inherit; }
 .run-work { color: var(--k-work); font-weight: 600; }
 .run-tallies { color: var(--text-dim); }
-.run-summary .kind-icon { position: static; width: auto; display: inline-flex; vertical-align: middle; margin-right: .35rem; }
+/* ALIGN-FIX item 2: Work card in column 2 like every .kind-body; icon alone in the gutter. */
+.run-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; align-items: start; margin-top: .6rem; }
+.run-row > .run { margin-top: 0; min-width: 0; }
 .run-failed { color: var(--k-error); font-weight: 600; }
 .run-duration { margin-left: auto; color: var(--faint); }
 .tool-role-badge { border: 1px solid var(--k-subagent); color: var(--k-subagent); border-radius: var(--r-pill); padding: 0 .45rem; font-size: var(--fs-xs); }
@@ -765,7 +767,9 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
 #transcript.show-problems .kind-subagent[data-report-status="finished"] { display: none; }
 /* LIVE-STREAM (LS-3): the in-flight generation block after the last entry. Its sections carry
    kind-thinking/kind-note, so the Show modes above hide them outside Everything; hide the whole
-   wrapper there too so no empty entry gap remains. Gutter padding comes from .entry > .kind-*. */
+   wrapper there too so no empty entry gap remains. Each section is a kind grid
+   row (icon gutter + .kind-body, built by the shared kindRow helper like the
+   committed entries), so live text aligns with committed text while streaming. */
 .entry.live-entry { margin-top: .6rem; }
 #transcript.show-conversation .live-entry, #transcript.show-problems .live-entry { display: none; }
 #jumbrail { position: fixed; right: .35rem; top: 50%; transform: translateY(-50%); width: 1.1rem; height: 55%; }

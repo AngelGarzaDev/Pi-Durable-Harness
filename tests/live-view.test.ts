@@ -78,8 +78,12 @@ test("app.js builds the live block open (thinking) with the Writing… markdown 
 	assert.ok(builderAt >= 0, "buildLiveBlock found");
 	const builder = appJs.slice(builderAt, appJs.indexOf("function render(", builderAt));
 	assert.match(builder, /det\.open = true/, "live thinking details start open like committed thinking");
-	assert.ok(builder.includes('kindIcon("thinking")'));
-	assert.ok(builder.includes('kindIcon("note")'));
+	// ALIGN-FIX flip (same-strength): the live sections build through the shared
+	// kindRow helper (icon span + ONE .kind-body) instead of hand-appending an
+	// unwrapped body into the grid row.
+	assert.ok(builder.includes('kindRow("thinking", det)'), "live thinking wraps its details in .kind-body via kindRow");
+	assert.ok(builder.includes('kindRow("note", role, body)'), "live note wraps role+body in .kind-body via kindRow");
+	assert.doesNotMatch(builder, /append\(kindSpan, (role|det)\)/, "no unwrapped live body is appended to the grid row (ALIGN-FIX)");
 	assert.ok(builder.includes("renderMarkdown(b.text)"), "live text goes through the shared markdown renderer");
 	assert.ok(liveViewJs.includes("Writing…"), "the text block heading is Writing…");
 });

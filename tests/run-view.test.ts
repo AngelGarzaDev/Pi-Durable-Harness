@@ -204,13 +204,19 @@ test("WA-4 statics: run head uses the Work line, red failed span and subagent ro
 	assert.ok(css.includes(".run.kind-work { border: 1px solid color-mix(in srgb, var(--k-work) 28%, transparent); border-left: 3px solid var(--k-work);"), "the Work block bar is amber");
 });
 
-test("WA-FIX statics: the run summary carries the Work icon (gap 2)", () => {
+test("WA-FIX statics + ALIGN-FIX flip: the run icon sits in the gutter of the work row", () => {
 	const root = join(import.meta.dirname, "..");
 	const app = readFileSync(join(root, "public", "app.js"), "utf8");
-	assert.ok(app.includes('icon.className = "kind-icon run-icon"'), "renderRun gives its summary a kind-icon span");
+	assert.ok(app.includes('icon.className = "kind-icon run-icon"'), "renderRun builds a kind-icon span for the work icon");
 	assert.ok(app.includes('icon.innerHTML = kindIcon("work")'), "the run icon is the Work icon");
-	assert.ok(app.includes("head.appendChild(icon)"), "the icon is appended to the run summary");
+	// ALIGN-FIX flip (same-strength): the icon moved out of the summary into the
+	// gutter column of a wrapper grid row, so the Work card starts in column 2
+	// like every .kind-body instead of 48px to its left.
+	assert.ok(app.includes("row.append(icon, run)"), "the icon and the run card are the two children of the work row");
+	assert.ok(!app.includes("head.appendChild(icon)"), "the icon is no longer inline in the run summary");
+	assert.ok(app.includes('row.className = "run-row kind-work"'), "the wrapper row carries kind-work for Show-mode hiding");
 	const css = readFileSync(join(root, "public", "app.css"), "utf8");
-	assert.ok(css.includes(".run-summary .kind-icon { position: static;"), "the run icon sits inline in the summary, not in the gutter");
+	assert.ok(css.includes(".run-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px;"), "the work row uses the same gutter grid as the kind rows");
+	assert.ok(!css.includes(".run-summary .kind-icon"), "no inline-summary icon rule remains (ALIGN-FIX)");
 	assert.ok(css.includes(".run.kind-work { border: 1px solid color-mix(in srgb, var(--k-work) 28%, transparent); border-left: 3px solid var(--k-work);"), "the amber left rule stays");
 });
