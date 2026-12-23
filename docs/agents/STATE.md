@@ -35,6 +35,15 @@
 - Known failures: none new (22 container-baseline fails only).
 - Needs the user: owner redeploy from main by hand, then manual check - scroll up near the top in a long chat, including while an answer is streaming and after the view has been parked at the top: older history must load and the reading position stay anchored. Standing needs unchanged: U1 live-slot measurements or waiver, Arch PR8 formatter choice, BC-P2 remaining specs, host prompt template path fix. Production 8787/8790 untouched.
 
+## agent_a (2026-12-23) — CONV-HIDE in flight (branch agent/a-conv-hide from origin/main c7ddab0)
+
+- Done: rule-3 checks (CLAIMS empty, PLAN no conv-hide item, no conv-hide branch); claim pushed to agent/shared-claims and verified on origin; card docs/agents/cards/CONV-HIDE.md written.
+- Next step: implement CSS-only — extend app.css:754 show-conversation :is(...) with .kind-subagent + .kind-fold (work already hidden except .run-has-error failed runs, kept deliberately); update show-filter pin; targeted + full gates; independent reviewer before merge.
+- In flight: no delegates running (lead implements; reviewer before merge, verdict recorded first in NOTES).
+- How to run/test: targeted node --import tsx --test tests/show-filter.test.ts tests/conversation-mode.test.ts tests/live-view.test.ts tests/align-fix.test.ts tests/event-view.test.ts tests/main-area.test.ts tests/run-view.test.ts tests/messages-ui.test.ts, then full npm test vs the 22 known container baseline fails; typecheck CI-authoritative.
+- Known failures: none yet (pre-existing 22-fail container baseline expected, unchanged).
+- Needs the user: nothing new. Failed runs stay visible in conversation mode by design (see card); say the word to hide those too. On redeploy from main (owner deploys by hand), visual check conversation mode shows no subagent rows / folded bands. Production 8787/8790 untouched; merges deploy nothing.
+
 ## agent_a (2026-12-23) — ICON-ALIGN CLOSED (PR #637 merged aa4153a, pinned 8874e9a, CI green; closeout in this PR)
 
 - Done: CSS-only scoped `.kind-icon` padding-top drops each gutter icon to its box headline line (run/subagent-report .75rem, steer .6rem, answer/fold .55rem, thinking .2rem); you/spoken 36px chip, note, pill and error icons unchanged; no JS/markup changes. Reviewer APPROVE-WITH-NOTES recorded first in NOTES; LOW pin anchoring fixed.
