@@ -32,12 +32,13 @@ test("liveBlocksOf maps thinking (with line count/redacted) and text (Writing…
 	);
 });
 
-test("liveBlocksOf skips empty blocks (no zero-line Thinking flash) but keeps redacted markers", () => {
+test("liveBlocksOf skips empty/whitespace blocks (no zero-line Thinking flash) but keeps redacted markers", () => {
 	assert.deepEqual(
 		liveBlocksOf({
 			key: "k",
 			blocks: [
 				{ kind: "thinking", text: "" },
+				{ kind: "thinking", text: "  \n " },
 				{ kind: "text", text: "" },
 				{ kind: "thinking", text: "", redacted: true },
 				{ kind: "text", text: "hi" },

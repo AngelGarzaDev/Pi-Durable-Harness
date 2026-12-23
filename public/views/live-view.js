@@ -9,7 +9,7 @@ export function liveBlocksOf(live) {
 		if (!b || typeof b !== "object") continue;
 		const text = typeof b.text === "string" ? b.text : "";
 		if (b.kind === "thinking") {
-			if (!text && b.redacted !== true) continue;
+			if (!text.trim() && b.redacted !== true) continue;
 			out.push({ kind: "thinking", text, redacted: b.redacted === true, lines: text ? text.split("\n").length : 0 });
 		} else if (b.kind === "text") {
 			if (!text) continue;
