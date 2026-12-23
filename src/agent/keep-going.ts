@@ -27,6 +27,7 @@ export const KEEP_GOING_PROMPT = [
 	`Write ${DONE_MARKER} exactly like that: uppercase, alone on the last line, with nothing after it (no summary, no sign-off).`,
 	`If you are only reporting progress or a summary but more steps remain, do not write ${DONE_MARKER}.`,
 	`If you are blocked or need the user to decide something, do not write ${DONE_MARKER}; explain what you need instead.`,
+	"If your answer ends by asking the user a question or asking them to decide or provide something, the loop stops and waits for them — do not add DONE and do not keep working.",
 ].join("\n");
 
 // Sent as the next message when the answer did not end with DONE. It does not assert the task is unfinished
@@ -49,12 +50,27 @@ export function endsWithDone(answer: string): boolean {
 	return bare.toUpperCase() === DONE_MARKER;
 }
 
-export type KeepGoingDecision = { continue: string } | { stop: "done" | "cap" | "empty" };
+export type KeepGoingDecision = { continue: string } | { stop: "done" | "cap" | "empty" | "awaiting" };
 
 // continuesSoFar: how many continuations this user request already has (see countContinues).
+const AWAITING_PHRASE = /\b(i need you to|i need your|need your (?:input|decision|answer|approval|reply)|waiting for your|awaiting your|please (?:tell|confirm|choose|provide|let me know)|let me know (?:what|which|if|when)|what should i|which (?:one|option|way|approach)|do you want|would you like|should i)\b/i;
+
+// True when the answer's last non-empty line addresses the user and waits for a reply: it ends in a
+// question, or asks the user to decide/provide something. Such answers are compliant blocked turns
+// (KEEP_GOING_PROMPT forbids DONE there), so the loop must stop instead of prodding [Keep going].
+export function asksUser(answer: string): boolean {
+	const lines = answer.split("\n").map((l) => l.trim()).filter(Boolean);
+	const last = lines.at(-1) ?? "";
+	if (!last) return false;
+	// Mirror endsWithDone: tolerate markdown/quote dressing on the trailing question.
+	const undressed = last.replace(/[*_`#"'”’)\]]+$/, "").trim();
+	return undressed.endsWith("?") || AWAITING_PHRASE.test(last);
+}
+
 export function decideKeepGoing(input: { answer: string; continuesSoFar: number; maxContinues: number }): KeepGoingDecision {
 	if (endsWithDone(input.answer)) return { stop: "done" };
 	if (input.answer.trim() === "") return { stop: "empty" };
+	if (asksUser(input.answer)) return { stop: "awaiting" };
 	if (input.continuesSoFar >= clampMaxContinues(input.maxContinues)) return { stop: "cap" };
 	return { continue: KEEP_GOING_TEXT };
 }
@@ -75,8 +91,9 @@ export function countContinues(userTextsNewestFirst: string[]): number {
 	return count;
 }
 
-export function stopLabel(stop: "done" | "cap" | "empty"): string {
+export function stopLabel(stop: "done" | "cap" | "empty" | "awaiting"): string {
 	if (stop === "done") return "The task is done.";
+	if (stop === "awaiting") return "Stopped: waiting for your reply.";
 	if (stop === "cap") return "Stopped: the keep-going limit was reached. Send a message to continue.";
 	return "Stopped: the last answer was empty.";
 }

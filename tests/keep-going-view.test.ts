@@ -7,6 +7,7 @@ test("each stop reason has a transcript line", () => {
 	assert.equal(keepGoingLine({ kind: KEEP_GOING_STOP_KIND, data: { reason: "done" } }), "Keep going stopped: the task is done.");
 	assert.equal(keepGoingLine({ kind: KEEP_GOING_STOP_KIND, data: { reason: "cap" } }), "Keep going stopped: the limit was reached. Send a message to continue.");
 	assert.equal(keepGoingLine({ kind: KEEP_GOING_STOP_KIND, data: { reason: "empty" } }), "Keep going stopped: the last answer was empty.");
+	assert.equal(keepGoingLine({ kind: KEEP_GOING_STOP_KIND, data: { reason: "awaiting" } }), "Keep going stopped: waiting for your reply.");
 	assert.equal(keepGoingLine({ kind: KEEP_GOING_STOP_KIND, data: {} }), "Keep going stopped.");
 	assert.equal(keepGoingLine({ kind: "answer-review", data: {} }), null);
 });
