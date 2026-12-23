@@ -1,6 +1,6 @@
 // Voice capture: clip recording (RMS fallback) and the L1 hands-free streaming session.
 // Extracted verbatim from public/app.js (PLAN Voice Card V0-1); PLAN Card L1 adds the
-// persistent-mic streaming path (Silero detector, pre-roll, 20 ms PCM frames, push-to-talk)
+// persistent-mic streaming path (Silero detector, pre-roll, 20 ms PCM frames)
 // and keeps the clip path as the assets-failed fallback.
 // Class D driver (docs/frontend.md): state, elements and cross-module calls are injected
 // by app.js through deps; this module imports no app.js/state.js state.
@@ -23,7 +23,7 @@ export function floatToPcm16LE(samples) {
 
 export function createCapture(deps) {
 	const { appState, sendVoiceStt, setVoiceMsg, exitConversation, refreshConvoBtn, clearConvoThinkingGrace, armConvoThinkingGrace, stopSpeech, retirePendingSpeech, convoBtn, MIC_MAX_MS } = deps;
-	const { pttBtn, beginTurn, sendFrame, sendTurnEnd, sendTurnStart } = deps;
+	const { beginTurn, sendFrame, sendTurnEnd, sendTurnStart } = deps;
 
 function bytesToBase64(bytes) {
 	let s = "";
@@ -227,16 +227,8 @@ async function startClipListening() {
 // quiet (onSpeechEnd via redemptionMs) sends turn.end reason "silence" and waits — resumed
 // speech re-sends turn.start on the SAME turn id. Detector events are gated while a reply is
 // playing or the phase is thinking/transcribing, so the agent's own voice never starts a turn.
-// Push-to-talk mode (localStorage pdw.ptt): detector ignored, frames flow only while held.
 let streamSession = null;
 let streamFailed = false;
-
-function pttModeRead() {
-	try { return globalThis.localStorage?.getItem("pdw.ptt") === "1"; } catch { return false; }
-}
-let pttModeOn = pttModeRead();
-let muted = false; // B1 mute (app.js Mute button): frames dropped, speech-start ignored
-function refreshPttBtn() { pttBtn?.setAttribute("aria-pressed", String(pttModeOn)); }
 
 async function defaultCreateDetector(handlers, stream) {
 	const MicVAD = globalThis.vad?.MicVAD;
@@ -274,11 +266,10 @@ function flushPreRoll(s) { const ring = s.ring; s.ring = []; for (const f of rin
 function sessionOnFrame(frame, probs) {
 	const s = streamSession;
 	if (!s?.alive) return;
-	if (muted) return; // B1 mute: drop frames entirely (not even ring-buffered)
 	const copy = frame.slice(); // the worklet buffer is reused by the detector
 	// The ring holds only frames not yet sent, so a pre-roll flush can never re-send
 	// audio that already went out live during hearing.
-	if (s.pttHeld || (appState.convoPhase === "hearing" && s.turnId)) appendSamples(s, copy);
+	if (appState.convoPhase === "hearing" && s.turnId) appendSamples(s, copy);
 	else { s.ring.push(copy); if (s.ring.length > PREROLL_FRAMES) s.ring.shift(); }
 	// SpeechStart fires once per segment: if it was gated (playback/thinking) when it fired,
 	// a still-speaking frame after the gate lifts re-triggers the start path (gates rechecked there).
@@ -289,7 +280,7 @@ function replyPlaying() {
 }
 function sessionOnSpeechStart(isRealStart) {
 	const s = streamSession;
-	if (!s?.alive || s.pttHeld || pttModeOn || !appState.convoOn || muted) return; // PTT mode: the detector never starts a turn; B1 mute drops speech too
+	if (!s?.alive || !appState.convoOn) return;
 	const phase = appState.convoPhase;
 	if (isRealStart && (phase === "speaking" || phase === "speak-waiting") && replyPlaying()) { deps.onBargeInSpeech?.(); return; } // B1: CONFIRMED-real speech over playback pauses it; provisional starts must not pre-empt (review F3)
 	if (phase === "speaking" || phase === "speak-waiting" || phase === "thinking" || phase === "transcribing") return;
@@ -316,7 +307,7 @@ function sessionOnSpeechRealStart() {
 }
 function startBargeTurn() {
 	const s = streamSession;
-	if (!s?.alive || muted || s.turnId !== null) return false;
+	if (!s?.alive || s.turnId !== null) return false;
 	if (appState.convoPhase !== "speaking" && appState.convoPhase !== "speak-waiting") return false;
 	s.turnId = beginTurn();
 	appState.convoPhase = "hearing";
@@ -335,14 +326,9 @@ function discardBargeTurn() {
 	refreshConvoBtn();
 	return true;
 }
-function setMuted(m) {
-	muted = !!m;
-		if (muted && streamSession) { streamSession.ring.length = 0; streamSession.queue.length = 0; }
-	return muted;
-}
 function sessionOnSpeechEnd() {
 	const s = streamSession;
-	if (!s?.alive || s.pttHeld) return;
+	if (!s?.alive) return;
 	if (appState.convoPhase === "hearing" && s.turnId) {
 		sendTurnEnd("silence");
 		s.queue.length = 0;
@@ -352,7 +338,7 @@ function sessionOnSpeechEnd() {
 }
 function sessionOnVADMisfire() {
 	const s = streamSession;
-	if (!s?.alive || s.pttHeld) return;
+	if (!s?.alive) return;
 	if (appState.convoPhase === "hearing" && s.turnId) {
 		sendTurnEnd("silence");
 		s.discardTurnIds.add(s.turnId); // its later turn.closed must not force the thinking phase
@@ -373,7 +359,6 @@ function handleTurnClosed(msg) {
 	}
 	if (msg && typeof msg.turnId === "number" && s.turnId !== null && msg.turnId !== s.turnId) return;
 	s.turnId = null;
-	s.pttHeld = false;
 	s.queue.length = 0;
 	const phase = appState.convoPhase;
 	if (appState.convoOn && (phase === "hearing" || phase === "waiting" || phase === "listening")) {
@@ -382,65 +367,10 @@ function handleTurnClosed(msg) {
 		armConvoThinkingGrace?.(); // strand recovery if no reply is ever spoken for this turn
 	}
 }
-function pttPress() {
-	if (!pttModeOn || muted) return false; // B1 mute wins over PTT (D-B1-5, review F4)
-	const s = streamSession;
-	if (!s?.alive || !appState.convoOn || s.pttHeld) return false;
-	const phase = appState.convoPhase;
-	if (phase === "speaking" || phase === "speak-waiting" || phase === "thinking" || phase === "transcribing") return false;
-	if (phase === "listening") { s.turnId = beginTurn(); flushPreRoll(s); }
-	else if (phase === "waiting") { sendTurnStart(); flushPreRoll(s); }
-	else if (phase !== "hearing") return false;
-	s.pttHeld = true;
-	appState.convoPhase = "hearing";
-	refreshConvoBtn();
-	return true;
-}
-function pttRelease() {
-	const s = streamSession;
-	if (!s?.alive || !s.pttHeld) return false;
-	s.pttHeld = false;
-	if (s.turnId && appState.convoPhase === "hearing") {
-		sendTurnEnd("manual");
-		s.turnId = null;
-		s.queue.length = 0;
-		appState.convoPhase = "listening";
-		refreshConvoBtn();
-	}
-	return true;
-}
-function togglePttMode() {
-	pttModeOn = !pttModeOn;
-	try { globalThis.localStorage?.setItem("pdw.ptt", pttModeOn ? "1" : "0"); } catch { /* storage unavailable: mode lasts this page */ }
-	refreshPttBtn();
-	setVoiceMsg(pttModeOn ? "Push-to-talk on: hold Space or the Push-to-talk button to talk." : "Hands-free on: just talk while Conversation is listening.");
-}
-function isTypingTarget(t) {
-	const tag = t?.tagName;
-	return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || t?.isContentEditable === true;
-}
-let pttHeldTurn = false;
-if (pttBtn) {
-	pttBtn.addEventListener("pointerdown", (e) => { if (pttPress()) { pttHeldTurn = true; try { pttBtn.setPointerCapture?.(e?.pointerId); } catch { /* capture is best-effort */ } } });
-	const releaseBtn = () => { if (pttRelease()) { pttHeldTurn = true; setTimeout(() => { pttHeldTurn = false; }, 0); } };
-	pttBtn.addEventListener("pointerup", releaseBtn);
-	pttBtn.addEventListener("pointercancel", releaseBtn);
-	pttBtn.addEventListener("click", () => { if (pttHeldTurn) { pttHeldTurn = false; return; } togglePttMode(); });
-	refreshPttBtn();
-}
-if (typeof document !== "undefined") {
-	document.addEventListener("keydown", (e) => { if (e.code !== "Space" || e.repeat || isTypingTarget(e.target)) return; if (pttPress()) e.preventDefault?.(); });
-	document.addEventListener("keyup", (e) => { if (e.code !== "Space") return; if (pttRelease()) e.preventDefault?.(); }); // release is unconditional (no typing guard): a guarded keyup could stick the hold
-	document.addEventListener("visibilitychange", () => { if (document.hidden) pttRelease(); });
-}
-if (typeof globalThis.addEventListener === "function") {
-	globalThis.addEventListener("blur", () => { pttRelease(); }); // a lost keyup (alt-tab) must not stick PTT held
-}
 function stopStreamSession() {
 	const s = streamSession;
 	if (!s?.alive) return;
 	s.alive = false;
-	s.pttHeld = false;
 	streamSession = null;
 	appState.discardNextClip = false; // exitConversation sets it for any micStop; this session has no clip to discard
 	try { s.detector?.destroy?.(); } catch { /* best-effort VAD teardown */ }
@@ -476,7 +406,7 @@ async function startStreamSession() {
 	}
 	appState.convoStarting = false;
 	if (gen !== appState.convoGen) { for (const t of stream.getTracks()) t.stop(); return false; }
-	const session = { alive: true, stream, detector: null, turnId: null, discardTurnIds: new Set(), pttHeld: false, ring: [], queue: [] };
+	const session = { alive: true, stream, detector: null, turnId: null, discardTurnIds: new Set(), ring: [], queue: [] };
 	const handlers = { onFrame: sessionOnFrame, onSpeechStart: sessionOnSpeechStart, onSpeechRealStart: sessionOnSpeechRealStart, onSpeechEnd: sessionOnSpeechEnd, onVADMisfire: sessionOnVADMisfire };
 	streamSession = session; // live before the detector starts, so its first frames ring-fill
 	let detector;
@@ -495,7 +425,7 @@ async function startStreamSession() {
 	appState.micStop = stopStreamSession;
 	convoBtn.classList.add("recording");
 	refreshConvoBtn();
-	setVoiceMsg(pttModeOn ? "Push-to-talk: hold Space or the button and talk." : "Listening\u2026 just talk.");
+	setVoiceMsg("Listening\u2026 just talk.");
 	return true;
 }
 async function startListening() {
@@ -512,5 +442,5 @@ async function startListening() {
 	if (started === "fallback") { streamFailed = true; return startClipListening(); }
 	return false;
 }
-return { startListening, handleTurnClosed, pttPress, pttRelease, startBargeTurn, discardBargeTurn, setMuted };
+return { startListening, handleTurnClosed, startBargeTurn, discardBargeTurn };
 }

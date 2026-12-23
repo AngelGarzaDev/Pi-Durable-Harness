@@ -1,6 +1,7 @@
 // L1 hands-free streaming capture (PLAN Card L1): public/voice/capture.js state machine
 // over a fake detector — pre-roll flush, silence end + resume on the same turn id,
-// misfire discard, PTT detector-ignore + manual end, reply-playing gate, RMS fallback.
+// misfire discard, reply-playing gate, RMS fallback. (MUTE-PTT-REMOVE deleted the
+// push-to-talk mode and mute gate; hands-free detection is the only talk mode.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createCapture } from "../public/voice/capture.js";
@@ -17,18 +18,6 @@ function setGlobal(name: string, value: unknown): void {
 	Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
 }
 
-class FakeBtn {
-	attrs = new Map<string, string>();
-	listeners = new Map<string, Array<() => void>>();
-	setAttribute(k: string, v: string): void { this.attrs.set(k, v); }
-	addEventListener(t: string, f: () => void): void {
-		const a = this.listeners.get(t) ?? [];
-		a.push(f);
-		this.listeners.set(t, a);
-	}
-	dispatch(t: string): void { for (const f of this.listeners.get(t) ?? []) f(); }
-}
-
 function feed(handlers: DetectorHandlers, value: number, count: number): void {
 	for (let i = 0; i < count; i++) handlers.onFrame(new Float32Array(512).fill(value));
 }
@@ -39,16 +28,8 @@ function firstSample(payload: Uint8Array): number {
 
 function pcm(v: number): number { return Math.round(v * 0x7fff); }
 
-function makeCapture(opts: { ptt?: boolean; createDetector?: unknown; detectorHook?: (s: Record<string, unknown>) => void; detectorThrows?: boolean; onBargeInSpeech?: () => void } = {}) {
-	const storage = new Map<string, string>();
-	setGlobal("localStorage", {
-		getItem: (k: string) => storage.get(k) ?? null,
-		setItem: (k: string, v: string) => { storage.set(k, v); },
-	});
-	if (opts.ptt) storage.set("pdw.ptt", "1");
+function makeCapture(opts: { createDetector?: unknown; detectorHook?: (s: Record<string, unknown>) => void; detectorThrows?: boolean; onBargeInSpeech?: () => void } = {}) {
 	if (typeof globalThis.WebSocket === "undefined") setGlobal("WebSocket", { OPEN: 1 });
-	const blurHandlers: Array<() => void> = [];
-	setGlobal("addEventListener", (t: string, f: () => void) => { if (t === "blur") blurHandlers.push(f); });
 
 	const track = { stopped: false, stop(): void { this.stopped = true; } };
 	const stream = { getTracks: () => [track] };
@@ -60,7 +41,6 @@ function makeCapture(opts: { ptt?: boolean; createDetector?: unknown; detectorHo
 		ttsPending: false, ttsLate: false, discardNextClip: false,
 	};
 	const convoBtn = { classList: { add: (_c: string) => {}, remove: (_c: string) => {} } };
-	const pttBtn = new FakeBtn();
 	const frames: Array<{ kind: number; turnId: number; payload: Uint8Array }> = [];
 	const turnEnds: string[] = [];
 	const beginTurns: number[] = [];
@@ -72,7 +52,7 @@ function makeCapture(opts: { ptt?: boolean; createDetector?: unknown; detectorHo
 	let handlers: DetectorHandlers | null = null;
 
 	const capture = createCapture({
-		appState, convoBtn, pttBtn, MIC_MAX_MS: 60000,
+		appState, convoBtn, MIC_MAX_MS: 60000,
 		sendVoiceStt: (_a: string, _m: string) => {},
 		setVoiceMsg: (t: string) => { msgs.push(t); },
 		exitConversation: () => {},
@@ -98,12 +78,11 @@ function makeCapture(opts: { ptt?: boolean; createDetector?: unknown; detectorHo
 	} as never);
 
 	return {
-		capture, appState, pttBtn, storage, track, frames, turnEnds, beginTurns, msgs,
+		capture, appState, track, frames, turnEnds, beginTurns, msgs,
 		get handlers(): DetectorHandlers { return handlers!; },
 		get turnStarts(): number { return turnStarts; },
 		get detectorDestroyed(): number { return detectorDestroyed; },
 		get armGrace(): number { return armGrace; },
-		fireBlur(): void { for (const f of blurHandlers) f(); },
 		stopMic(): void { (appState.micStop as (() => void) | null)?.(); },
 	};
 }
@@ -192,41 +171,6 @@ test("L1 gate: detector speech start while a reply is playing never begins a tur
 	// the next isSpeech frame after the gate lifts re-triggers the start path instead.
 	hd.onFrame(new Float32Array(512).fill(0.4), { isSpeech: true });
 	assert.deepEqual(h.beginTurns, [1]);
-	h.stopMic();
-});
-
-test("L1 push-to-talk: detector ignored in PTT mode, hold begins turn, detector end ignored while held, release ends manual, toggle persists pdw.ptt", async () => {
-	const h = makeCapture({ ptt: true });
-	assert.equal(h.pttBtn.attrs.get("aria-pressed"), "true");
-	assert.equal(await h.capture.startListening(), true);
-	const hd = h.handlers;
-	feed(hd, 0.4, 10);
-	hd.onSpeechStart();
-	assert.deepEqual(h.beginTurns, [], "detector ignored while PTT mode is on (not held)");
-	assert.equal(h.capture.pttPress(), true);
-	assert.deepEqual(h.beginTurns, [1]);
-	assert.equal(h.appState.convoPhase, "hearing");
-	assert.equal(h.frames.length, 16, "pre-roll flushed on press");
-	hd.onSpeechEnd(); // detector end while held: ignored
-	assert.deepEqual(h.turnEnds, []);
-	feed(hd, 0.7, 2); // held frames flow
-	assert.ok(h.frames.length > 16);
-	h.fireBlur(); // a lost keyup (alt-tab) releases the hold instead of sticking it forever
-	assert.deepEqual(h.turnEnds, ["manual"]);
-	assert.equal(h.appState.convoPhase, "listening");
-	assert.equal(h.capture.pttRelease(), false, "blur already released the hold");
-	h.pttBtn.dispatch("pointerdown"); // button hold begins turn 2
-	assert.deepEqual(h.beginTurns, [1, 2]);
-	h.pttBtn.dispatch("pointerup");
-	assert.deepEqual(h.turnEnds, ["manual", "manual"]);
-	h.pttBtn.dispatch("click"); // consumed by the hold that just ended
-	assert.equal(h.storage.get("pdw.ptt"), "1", "the hold-ending click does not toggle the mode");
-	await new Promise((r) => setTimeout(r, 10)); // click-suppress flag resets after the gesture
-	h.pttBtn.dispatch("click"); // genuine toggle click: mode off, persisted
-	assert.equal(h.storage.get("pdw.ptt"), "0");
-	assert.equal(h.pttBtn.attrs.get("aria-pressed"), "false");
-	hd.onSpeechStart(); // hands-free again
-	assert.deepEqual(h.beginTurns, [1, 2, 3]);
 	h.stopMic();
 });
 
@@ -337,27 +281,3 @@ test("L1 B1 review F1: discardBargeTurn works after the utterance ended (waiting
 	h.capture.handleTurnClosed({ type: "turn.closed", turnId: 1, chatId: 7 });
 	assert.equal(h.appState.convoPhase, "speaking", "discarded turn.closed must not force thinking");
 });
-
-test("L1 B1 review F4: pttPress is a no-op while muted", async () => {
-	const h = makeCapture({ ptt: true });
-	assert.equal(await h.capture.startListening(), true);
-	h.capture.setMuted(true);
-	assert.equal(h.capture.pttPress(), false);
-	assert.deepEqual(h.beginTurns, []);
-});
-
-test("L1 B1: muted capture drops frames and speech starts until unmuted", async () => {
-	const h = makeCapture();
-	assert.equal(await h.capture.startListening(), true);
-	h.capture.setMuted(true);
-	h.handlers.onSpeechStart();
-	assert.deepEqual(h.beginTurns, []);
-	assert.equal(h.appState.convoPhase, "listening");
-	feed(h.handlers, 0.2, 3);
-	assert.equal(h.frames.length, 0);
-	h.capture.setMuted(false);
-	h.handlers.onSpeechStart();
-	assert.deepEqual(h.beginTurns, [1]);
-	assert.equal(h.appState.convoPhase, "hearing");
-});
-
