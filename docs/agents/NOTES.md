@@ -754,3 +754,10 @@ Reviewer delegate (foreground, goal: review DELEGATE-BUDGET diff commit baf77c7 
 
 ## agent_c 2026-12-23 — TURN-FIX merged (PR #604)
 - PR #604 (agent/c-turn-fix) merged: merge commit 20896eec211e420569ae08ab8c6657f247a720c9, pinned head 29c193dbe8eeb3944a40951cad2ec767bcdb5fda, CI test+compose-config success at the pinned head; both verified ancestors of origin/main after fetch. startsTurn in turn-view.js; reports/steers join the current turn in render(). Merging deploys nothing; prod untouched.
+
+## agent_c 2026-12-23 — lingering-items sweep: agent-prompt item resolved repo-side; U1/formatter blocked on owner
+- Owner: "Lets go see if we can complete lingering items." Sweep of open PLAN items at main a2053da: voice umbrella (only U1 open), Arch PR8 formatter half, BC-P2 defers, agent-prompt/WORKFLOW item, LIVE-STREAM, stale PROV1 heading.
+- Agent-prompt item: verified tracked active docs have no live docs/WORKFLOW.md pointer (only docs/agents/archive/* history and frozen docs/redesign trial doc, left as history). Corrected the gitignored AGENTS.md in this checkout only (3 paths to docs/agents/WORKFLOW.md; structural-rules claim replaced with pointers to docs/agents/RULES.md, docs/agents/WORKFLOW.md, TYPES in src/server.ts) — that file is not committed and other checkouts have their own copies; host prompt template fix recorded in STATE Needs the user. PLAN item ticked with that caveat.
+- U1 blocked: curl http://127.0.0.1:18789/healthz -> 000 (dead) 2026-12-23; card U1 forbids guessing defaults without timing-log data from a live dev slot. agent_a scripted partials exist on agent/a-u1-measure (not mine to touch/merge).
+- Arch PR8 formatter half: no formatter configured (verified in PLAN item text 2026-12-19); choosing one + repo-wide reformat (with static source-text test churn) is an owner decision — recorded in STATE, not guessed.
+- PROV1 heading claim [~] ticked [x] (card merged PR #587 long ago; heading had lagged).
