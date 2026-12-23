@@ -324,4 +324,4 @@ Landed on agent/b-workarea, merged PR #592 (merge 7be63f97ee59fa7f6f780d7c966da7
 
 ## (owner) Hide work, subagents and history folded in conversation mode [~] agent_a agent/a-conv-hide — owner 2026-12-23: "Let's hide work, subagents, and history folder while in conversation mode." corrected: "*history folded, not folder."
 
-- [~] CONV-HIDE hide subagent rows and history-folded bands in conversation mode (work already hidden except failed runs, kept) — Depends: nothing — cards/CONV-HIDE.md
+- [x] CONV-HIDE hide subagent rows and history-folded bands in conversation mode (work already hidden except failed runs, kept) — Depends: nothing — cards/CONV-HIDE.md — MERGED PR #639 (merge ded3ad5e3de600ccec5e617edf0c27ad25bc5c88, pinned ef9521f02e9633fd0e0983491219dfdecfc7122a, CI green)
