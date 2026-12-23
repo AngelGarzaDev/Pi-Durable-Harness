@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, cancelSubagentMessage, subagentCountsText, SUBAGENT_TASK_PREVIEW_MAX, SUBAGENT_ICON } from "../public/views/delegate-view.js";
+import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, cancelSubagentMessage, subagentCountsText, delegateReportInfo, delegateReportLabel, SUBAGENT_TASK_PREVIEW_MAX, SUBAGENT_ICON } from "../public/views/delegate-view.js";
 
 test("delegateCallInfo reads object and JSON-string arguments, rejects anything else", () => {
 	assert.deepEqual(delegateCallInfo({ agent: "researcher", task: "find the bug" }), { agent: "researcher", task: "find the bug" });
@@ -19,6 +19,50 @@ test("delegateCallInfo reads object and JSON-string arguments, rejects anything 
 	assert.equal(delegateCallInfo(undefined), null);
 	assert.equal(delegateCallInfo(["researcher"]), null);
 	assert.equal(delegateCallInfo("42"), null);
+});
+
+test("delegateReportInfo reads reporter entry data (primary path)", () => {
+	const done = { kind: "pi.user", data: { whenBusy: "steer", delegateReport: { agent: "researcher", status: "done", runId: "run-t1", conversationId: 9 } } };
+	assert.deepEqual(delegateReportInfo(done, "ignored text"), { agent: "researcher", status: "done", runId: "run-t1", conversationId: 9, label: "Subagent researcher finished" });
+	const timedOut = { data: { delegateReport: { agent: "oracle", status: "timeout", runId: "run-x" } } };
+	assert.deepEqual(delegateReportInfo(timedOut, ""), { agent: "oracle", status: "timeout", runId: "run-x", conversationId: null, label: "Subagent oracle timeout" });
+	const strId = { data: { delegateReport: { agent: "planner", status: "cancelled", runId: "r", conversationId: "12" } } };
+	assert.equal(delegateReportInfo(strId, "")?.conversationId, 12);
+	assert.equal(delegateReportLabel(null), "Subagent subagent finished");
+	assert.equal(delegateReportLabel({ agent: "oracle", status: "done" }), "Subagent oracle finished");
+});
+
+test("delegateReportInfo falls back to the anchored report prefix for older entries", () => {
+	const done = delegateReportInfo({ data: { whenBusy: "steer" } }, "[Background subagent researcher finished] Run run-t1, child chat 9.\n\nBG-CHILD-ANSWER");
+	assert.deepEqual(done, { agent: "researcher", status: "finished", runId: "run-t1", conversationId: 9, label: "Subagent researcher finished" });
+	assert.equal(delegateReportInfo(null, "[Background subagent oracle timeout] Run run-x. timed out")?.label, "Subagent oracle timeout");
+	assert.equal(delegateReportInfo(null, "[Background subagent oracle timeout] Run run-x. timed out\n\nsee child chat 5")?.conversationId, null, "a child chat id in the answer body is not the report's child");
+	assert.equal(delegateReportInfo(null, "please read [Background subagent researcher finished] Run x"), null, "unanchored mention is not a report");
+	assert.equal(delegateReportInfo(null, "a normal user message"), null);
+	assert.equal(delegateReportInfo({ data: { delegateReport: { runId: "only" } } }, "no prefix"), null, "data without agent/status is not a report");
+	assert.equal(delegateReportInfo({ data: { delegateReport: "nope" } }, "no prefix"), null);
+});
+
+test("delivered delegate reports render as a closed subagent row, not a user box; queued text clamps to one line", () => {
+	const root = join(import.meta.dirname, "..");
+	const app = readFileSync(join(root, "public", "app.js"), "utf8");
+	assert.match(app, /delegateReportInfo\(entry, rawUserText\)/, "items() detects reports server-side-tagged first");
+	assert.match(app, /kind: "subagent", report/, "report items carry the subagent kind (gutter icon), never you");
+	assert.match(app, /subagent-report-row/, "builder renders the closed report row");
+	assert.match(app, /subagent-report-body/, "full report text stays in the expandable body");
+	assert.match(app, /body\.classList\.toggle\("queued-expanded"\)/, "queued card click expands the clamped line");
+	const css = readFileSync(join(root, "public", "app.css"), "utf8");
+	assert.match(css, /\.subagent-report-row > summary \{[^}]*color: var\(--k-subagent\)/, "summary tinted by the subagent kind token");
+	assert.match(css, /\.queued-text \{ white-space: nowrap;/, "queued text is one line by default");
+	assert.match(css, /\.queued-text\.queued-expanded \{ white-space: pre-wrap;/, "expanded queued text wraps");
+	assert.match(css, /\.kind-error, \.entry > \.kind-subagent \{ position: relative; padding-left: 2\.6rem; \}/, "report rows sit in the kind gutter");
+	assert.match(css, /\.entry > \.user\.kind-subagent \{ align-self: stretch; max-width: none; background: transparent; \}/, "report rows are not user bubbles despite cls user");
+	assert.match(css, /show-problems \.kind-subagent\[data-report-status="done"\]/, "finished reports stay out of Problems");
+	assert.match(css, /show-problems \.kind-subagent\[data-report-status="finished"\]/, "legacy finished reports stay out of Problems");
+	assert.match(app, /data-report-status/, "builder stamps the report status for the filter");
+	assert.match(app, /body\.tabIndex = 0/, "queued expand is keyboard-focusable");
+	assert.match(app, /aria-expanded/, "queued expand announces its state");
+	assert.match(app, /expandedQueuedTexts/, "queued expansion survives re-renders");
 });
 
 test("delegateResultInfo normalises details, numeric-string ids, and defaults the status", () => {

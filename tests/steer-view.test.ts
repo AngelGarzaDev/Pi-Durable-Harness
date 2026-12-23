@@ -28,6 +28,7 @@ test("queuedPreview truncates long text and rejects empty/non-string text", () =
 	assert.equal(queuedPreview(undefined), null);
 	// Text is data, never HTML: markup survives verbatim to be set via textContent by the caller.
 	assert.equal(queuedPreview("<b>hi</b>"), "<b>hi</b>");
+	assert.equal(queuedPreview("line one\nline two\n  line three"), "line one line two line three", "multi-line text collapses to the one-line queued card");
 });
 
 test("queuedCards normalises server items and drops odd shapes, preserving order", () => {
@@ -63,7 +64,7 @@ test("queuedCards labels a delegate report distinctly and never gives it a Delet
 			{ kind: "steer", text: "truthy non-boolean tag ignored, id kept", id: 33, delegateReport: "yes" },
 		]),
 		[
-			{ label: QUEUED_DELEGATE_REPORT_LABEL, text: "[Background subagent researcher finished] Run run-t1.\n\nANSWER", kind: "followUp" },
+			{ label: QUEUED_DELEGATE_REPORT_LABEL, text: "[Background subagent researcher finished] Run run-t1. ANSWER", kind: "followUp" },
 			{ label: QUEUED_FOLLOWUP_LABEL, text: "ordinary, id kept", kind: "followUp", id: 32 },
 			{ label: QUEUED_STEER_LABEL, text: "truthy non-boolean tag ignored, id kept", kind: "steer", id: 33 },
 		],
@@ -206,7 +207,7 @@ test("the queued card is rendered from msg.queued, has a container + CSS, and is
 test("queued preview/cards strip the [Voice] marker for display only (S1a)", () => {
 	assert.equal(queuedPreview("[Voice]\nhello there"), "hello there");
 	assert.equal(queuedPreview("[Voice]\n"), null, "a marker-only spoken text previews as nothing");
-	assert.equal(queuedPreview("plain [Voice]\nnot leading"), "plain [Voice]\nnot leading", "only a leading marker line is stripped");
+	assert.equal(queuedPreview("plain [Voice]\nnot leading"), "plain [Voice] not leading", "only a leading marker line is stripped; queued previews are one line");
 	const cards = queuedCards([{ kind: "steer", text: "[Voice]\nspoken steer", id: 9 }]);
 	assert.equal(cards.length, 1);
 	assert.equal(cards[0].text, "spoken steer");

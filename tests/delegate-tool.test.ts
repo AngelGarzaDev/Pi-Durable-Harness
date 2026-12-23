@@ -503,6 +503,7 @@ test("delegate phase 2: a background delegate returns at once and its reporter p
 	assert.ok(t.includes("Background delegate researcher started (run run-t1)"), "the spawn result names the run id");
 	assert.ok(t.includes("[Background subagent researcher finished]"), "the reporter follow-up landed in the parent chat");
 	assert.ok(t.includes("BG-CHILD-ANSWER"), "the child's answer was posted back");
+	assert.match(t, /"delegateReport":\{"agent":"researcher","status":"done","runId":"run-t1"/, "the reporter entry carries server-side report data so the client collapses it instead of showing a user box");
 	assert.ok(t.includes("PARENT-GOT-REPORT"), "the parent answered the reporter follow-up");
 	assert.equal(childIds.length, 1, "exactly one child conversation was created");
 	const childCtx = h.seenCtx.find((c) => c.includes("You are a subagent")) ?? "";

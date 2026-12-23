@@ -34,7 +34,7 @@ export function queuedLabel(kind) {
 
 export function queuedPreview(text, max = QUEUED_PREVIEW_MAX) {
 	if (typeof text !== "string") return null;
-	const clean = stripVoiceMarker(text);
+	const clean = stripVoiceMarker(text).replace(/\s+/g, " ").trim(); // one line: queued cards clamp to a single line (app.css .queued-text)
 	if (clean === "") return null;
 	if (clean.length <= max) return clean;
 	return clean.slice(0, max - 1) + "…";

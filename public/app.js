@@ -19,7 +19,7 @@ import { kindClass, kindForAssistantPhase, kindForTool, kindForUser } from "./vi
 import { kindIcon } from "./views/kind-icons.js";
 import { formatTurnHead, summarizeTurn, turnFirstLine } from "./views/turn-view.js";
 import { blockSignature, reconcileChildren } from "./block-cache.js";
-import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, cancelSubagentMessage, subagentCountsText, SUBAGENT_ICON } from "./views/delegate-view.js";
+import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, delegateReportInfo, runningSubagentText, openSubagentMessage, cancelSubagentMessage, subagentCountsText, SUBAGENT_ICON } from "./views/delegate-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
 import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, settingsFolderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./views/sidebar-view.js";
@@ -339,7 +339,9 @@ function items(entry) {
 		if (msg.role === "system") continue;
 		if (msg.role === "user") {
 			const rawUserText = blockText(msg.content);
-			result.push({ cls: "user", label: "you", text: stripVoiceMarker(rawUserText), kind: entry.data?.whenBusy === "steer" || entry.data?.mode === "steer" ? "steer" : kindForUser(rawUserText) });
+			const report = delegateReportInfo(entry, rawUserText);
+			if (report) result.push({ cls: "user", label: report.label, text: rawUserText, kind: "subagent", report });
+			else result.push({ cls: "user", label: "you", text: stripVoiceMarker(rawUserText), kind: entry.data?.whenBusy === "steer" || entry.data?.mode === "steer" ? "steer" : kindForUser(rawUserText) });
 		} else if (msg.role === "toolResult" || msg.role === "tool") {
 			const err = msg.isError ? " (error)" : "";
 			const text = blockText(msg.content);
@@ -764,6 +766,7 @@ function renderSubagents(list, counts) {
 		subagentsEl.appendChild(line);
 	}
 }
+const expandedQueuedTexts = new Set();
 function renderQueued(queued) {
 	queuedEl.querySelectorAll(".queued-card").forEach((el) => el.remove());
 	for (const card of queuedCards(queued)) {
@@ -778,6 +781,14 @@ function renderQueued(queued) {
 		const body = document.createElement("div");
 		body.className = "queued-text";
 		body.textContent = card.text;
+		body.title = card.text;
+		body.tabIndex = 0;
+		body.setAttribute("role", "button");
+		body.setAttribute("aria-expanded", String(expandedQueuedTexts.has(card.text)));
+		if (expandedQueuedTexts.has(card.text)) body.classList.add("queued-expanded");
+		const toggleQueued = () => { const on = body.classList.toggle("queued-expanded"); body.setAttribute("aria-expanded", String(on)); if (on) expandedQueuedTexts.add(card.text); else expandedQueuedTexts.delete(card.text); };
+		body.onclick = toggleQueued;
+		body.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); toggleQueued(); } });
 		box.append(queuedTag, head, body);
 		// Deleting withdraws this one queued message before it joins the run. The card stays (button disabled)
 		// until the server's next view drops it from `queued`; if it landed first, that view shows it in the
@@ -1395,6 +1406,19 @@ function render(entries, conversationId, versions) {
 							pre.textContent = it.text;
 							det.appendChild(pre);
 						}
+						div.append(kindSpan, det);
+					} else if (it.kind === "subagent" && it.report) {
+						const det = document.createElement("details");
+						det.className = "subagent-report-row";
+						div.setAttribute("data-report-status", it.report.status || "");
+						const sum = document.createElement("summary");
+						const lines = it.text.split("\n").length;
+						sum.textContent = `${it.report.label} · ${lines} line${lines === 1 ? "" : "s"}`;
+						det.appendChild(sum);
+						const pre = document.createElement("pre");
+						pre.className = "subagent-report-body";
+						pre.textContent = it.text;
+						det.appendChild(pre);
 						div.append(kindSpan, det);
 					} else {
 						div.textContent = it.cls === "user" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
