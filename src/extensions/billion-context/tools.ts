@@ -210,16 +210,17 @@ function buildSuggestion(
 	foldedRefs: ReadonlySet<string>,
 	protectedSet: ReadonlySet<string>,
 	folds: readonly { data: FoldData }[],
-): { suggestedFold: SuggestedFold | undefined; pendingT1: number; summaryMass: number; stall: boolean; consolidation: SuggestedFold | undefined; candidateRuns: SuggestedFold[] } {
+): { suggestedFold: SuggestedFold | undefined; pendingT1: number; summaryMass: number; stall: boolean; consolidation: SuggestedFold | undefined; candidateRuns: SuggestedFold[]; foldRanges: StatusSummary["foldRanges"] } {
 	const { foldCandidate, pendingT1, candidateRuns } = analyzeUnfolded(ordered, refs, foldedRefs, protectedSet);
-	const summaryMass = folds.reduce((sum, f) => sum + approxTokensOf(f.data.summary ?? ""), 0);
+	const foldRanges = folds.map((f) => ({ startRef: f.data.startRef, endRef: f.data.endRef, tier: f.data.tier ?? 1, approxTokens: approxTokensOf(f.data.summary ?? "") }));
+	const summaryMass = foldRanges.reduce((sum, f) => sum + f.approxTokens, 0);
 	const stall = harvestStall(folds);
 	const consolidation = consolidationCandidate(folds, summaryMass);
 	let suggestedFold: SuggestedFold | undefined;
 	if (stall && consolidation) suggestedFold = consolidation;
 	else if (foldCandidate && consolidation) suggestedFold = pendingT1 >= summaryMass ? foldCandidate : consolidation;
 	else suggestedFold = foldCandidate ?? consolidation;
-	return { suggestedFold, pendingT1, summaryMass, stall, consolidation, candidateRuns };
+	return { suggestedFold, pendingT1, summaryMass, stall, consolidation, candidateRuns, foldRanges };
 }
 
 export function statusOf(entries: readonly EntryRecord[], protection?: ProtectionConfig): StatusSummary {
@@ -237,8 +238,7 @@ export function statusOf(entries: readonly EntryRecord[], protection?: Protectio
 	});
 	const newestResult = [...refs.ordered].reverse().find((e) => e.model?.[0]?.role === "toolResult");
 	const protectedSet = protectedRefs(entries, protection);
-	const { suggestedFold, pendingT1, summaryMass, stall, consolidation, candidateRuns } = buildSuggestion(refs.ordered, refs, foldedRefs, protectedSet, folds);
-	const foldRanges = folds.map((f) => ({ startRef: f.data.startRef, endRef: f.data.endRef, tier: f.data.tier ?? 1, approxTokens: approxTokensOf(f.data.summary ?? "") }));
+	const { suggestedFold, pendingT1, summaryMass, stall, consolidation, candidateRuns, foldRanges } = buildSuggestion(refs.ordered, refs, foldedRefs, protectedSet, folds);
 	return {
 		modelEntries: refs.ordered.length,
 		lastRef: last ? refs.refOf.get(last.id) : undefined,

@@ -137,6 +137,32 @@ test("BC-P2a ranges: foldRanges enumerates active folds; candidateRuns lists eff
 		ps.candidateRuns.every((c) => c.endRef < "m00003" || c.startRef > "m00004"),
 		"no candidate range covers the protected refs m00003-m00004",
 	);
+	// Single-entry effective run is a candidate; equal-size runs tie-break by start ref.
+	const single = statusOf([msg(1, HUGE)]);
+	assert.equal(single.candidateRuns.length, 1);
+	assert.deepEqual(
+		[single.candidateRuns[0]?.startRef, single.candidateRuns[0]?.endRef, single.candidateRuns[0]?.entries],
+		["m00001", "m00001", 1],
+	);
+	const tied = statusOf([
+		msg(1, BIG), msg(2, BIG), fold(21, ["m00001", "m00002"]),
+		msg(3, BIG), msg(4, BIG), fold(22, ["m00005", "m00006"]),
+		msg(5, BIG), msg(6, BIG),
+		msg(7, BIG), msg(8, BIG),
+	]);
+	// Runs: m00003-m00004 (only m00005-m00006's entries above are folded by fold22's refs) and m00007-m00008.
+	assert.equal(tied.candidateRuns.length, 2);
+	assert.equal(tied.candidateRuns[0]?.approxTokens, tied.candidateRuns[1]?.approxTokens, "equal-size runs tie");
+	assert.deepEqual(tied.candidateRuns.map((c) => c.startRef), ["m00003", "m00007"], "ties order by start ref asc");
+	// Boundary trim applies to candidates: a run never starts at a tool-result ref.
+	const trimmed = statusOf([
+		raw(1, [{ role: "toolResult", toolCallId: "x1", toolName: "bash", isError: false, content: [{ type: "text", text: BIG }], timestamp: 0 }]),
+		raw(2, [{ role: "user", content: [{ type: "text", text: BIG }], timestamp: 0 }]),
+		raw(3, [{ role: "assistant", content: [{ type: "text", text: BIG }], timestamp: 0 }]),
+	]);
+	assert.equal(trimmed.candidateRuns.length, 1);
+	assert.equal(trimmed.candidateRuns[0]?.startRef, "m00002", "leading tool-result is trimmed from the candidate");
+	assert.equal(trimmed.candidateRuns[0]?.entries, 2);
 });
 
 async function setup() {
