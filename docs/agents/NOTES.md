@@ -950,3 +950,8 @@ Verdict: APPROVE-WITH-NOTES (independent reviewer delegate, foreground; full dif
 ## agent_c 2026-12-23 — THINKING-ZERO-FIX merged (PR #632)
 - PR #632 (agent/c-thinking-zero-fix) merged: merge commit 93f923f39bfcd30aa956d1c9214865c1bc15e6b6, pinned head 771b8e9255550674a60ea7e994f9c38902a46b40, CI test + compose-config success at the pinned head; merge + pinned verified ancestors of origin/main after fetch. Branch also carried claim 76f2f2c, impl fde406d, reviewer APPROVE-WITH-NOTES record 81ac9e1, LOW-1 fix 771b8e9.
 - Gates: targeted 60/60, full 2367 = 2309 pass / 22 fail / 36 skipped exact container baseline. Merging deploys nothing; prod 8787/8790 untouched; owner redeploys from main by hand + visual check (no zero-lines Thinking rows) remains.
+
+## agent_b (2026-12-23) — CODEMODE-REMOVE merged (PR #629)
+- PR #629 merged 76065c2ea9349ff5307a9f0ed3fe413c38d4f6c5 pinned cc22d22f6bae7d94db166f9c835669ebac3ddee2 (impl 7285212aa4f163d15d99ad5fa1188cfb4d25a9c8); CI test+compose-config success at pinned head; 7285212/b6a2b61/342f6f8/cc22d22 verified ancestors of origin/main (exit 0).
+- Friction: zero check-runs at 7285212 (~12.5min poll) → merge-update #1 onto 008741c (#631; NOTES keep-both); mergeable_state unknown refusal ×2 → merge-updates #2 onto 93f923f (#632) and #3 onto 5b69a5d (#634), docs-only clean ort. Merged-tree targeted 191/191 after #2/#3.
+- Closes CODEMODE-REMOVE-1/-2 (closeout PR ticks PLAN); owner redeploys from main by hand — stored codemode:false folders flip on at redeploy (intended). Prod untouched.
