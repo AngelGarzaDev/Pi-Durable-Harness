@@ -17,6 +17,7 @@ const readme = readFileSync(join(import.meta.dirname, "..", "README.md"), "utf8"
 const playerSrc = readFileSync(join(import.meta.dirname, "..", "public", "voice", "player.js"), "utf8");
 const captureSrc = readFileSync(join(import.meta.dirname, "..", "public", "voice", "capture.js"), "utf8");
 const conversationSrc = readFileSync(join(import.meta.dirname, "..", "public", "voice", "conversation.js"), "utf8");
+const bargeInSrc = readFileSync(join(import.meta.dirname, "..", "public", "voice", "barge-in.js"), "utf8");
 const voiceSrc = [src, playerSrc, captureSrc, conversationSrc].join("\n");
 const voiceSources = [src, playerSrc, captureSrc, conversationSrc];
 
@@ -59,6 +60,8 @@ test("Conversation mode replaced #mic and #readaloud: no leftovers, #convo exact
 	assert.doesNotMatch(html, /id="ptt"/, "no #ptt button in index.html (MUTE-PTT-REMOVE)");
 	assert.doesNotMatch(captureSrc, /pdw\.ptt|pttHeld|pttPress|pttRelease|setMuted/, "capture.js has no PTT mode or mute gate (MUTE-PTT-REMOVE)");
 	assert.doesNotMatch(stateJs, /pttBtn/, "state.js exports no pttBtn (MUTE-PTT-REMOVE)");
+	assert.doesNotMatch(bargeInSrc, /setMuted|muteHold|isMuted/, "barge-in.js has no mute state (MUTE-PTT-REMOVE)");
+	assert.doesNotMatch(src, /muteBtn/, "app.js has no muteBtn wiring (MUTE-PTT-REMOVE)");
 	const barStart = html.indexOf('<form id="f"');
 	const convoAt = html.indexOf('id="convo"');
 	assert.ok(barStart >= 0 && convoAt > barStart && convoAt < html.indexOf("</form>", barStart), "#convo sits in the composer bar");
