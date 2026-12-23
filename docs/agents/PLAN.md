@@ -320,4 +320,4 @@ Landed on agent/b-workarea, merged PR #592 (merge 7be63f97ee59fa7f6f780d7c966da7
 
 ## (owner) Align gutter icons with headline [~] agent_a agent/a-icon-align — owner 2026-12-23: "align each icon with it's text line instead of the top of its box... I would like this and all other icons to align with the title/headline of the box instead."
 
-- [~] ICON-ALIGN drop each kind gutter icon to its box headline line (CSS padding-top per kind) — Depends: nothing — cards/ICON-ALIGN.md
+- [x] ICON-ALIGN drop each kind gutter icon to its box headline line (CSS padding-top per kind) — Depends: nothing — cards/ICON-ALIGN.md — MERGED PR #637 (merge aa4153a2e84e2673a51a192f78f92c37096575d8, pinned 8874e9a52057bd83741867b6f6468879c13b4153, CI green)
