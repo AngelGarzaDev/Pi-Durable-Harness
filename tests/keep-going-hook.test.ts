@@ -40,6 +40,11 @@ test("keepGoingYield continues an unfinished answer and stops at DONE", () => {
 	assert.deepEqual(keepGoingYield({ answer: "all done\nDONE", userTextsNewestFirst: ["do it"] }), { stop: "done" });
 });
 
+test("keepGoingYield stops awaiting (no prod) when the answer asks the user", () => {
+	assert.deepEqual(keepGoingYield({ answer: "What is the bug doing?", userTextsNewestFirst: ["help me troubleshoot a bug"] }), { stop: "awaiting" });
+	assert.deepEqual(keepGoingYield({ answer: "**What is the bug doing?**", userTextsNewestFirst: ["help me troubleshoot a bug"] }), { stop: "awaiting" });
+});
+
 test("keepGoingYield counts continues from the transcript and stops at the cap", () => {
 	const texts = [KEEP_GOING_TEXT, KEEP_GOING_TEXT, "do it"];
 	assert.deepEqual(keepGoingYield({ answer: "x", userTextsNewestFirst: texts, maxContinues: 2 }), { stop: "cap" });

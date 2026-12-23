@@ -145,7 +145,7 @@ export const ReviewTask = defineTask<ReviewInput, ReviewState, YieldDecision, ob
 			// before keep-going (harness.ts), so without this a review PASS would silently disable keep-going.
 			// The hook precomputed the keep-going decision; a FAIL retry supersedes it (the retry answer is then
 			// decided by the keep-going hook itself, since this hook steps aside on review continuations).
-			let keepGoingStop: "done" | "cap" | "empty" | undefined;
+			let keepGoingStop: "done" | "cap" | "empty" | "awaiting" | undefined;
 			const keepGoing = task.input.keepGoing;
 			if (verdict.kind !== "fail" && keepGoing) {
 				if ("continue" in keepGoing) decision = { continue: KEEP_GOING_TEXT };

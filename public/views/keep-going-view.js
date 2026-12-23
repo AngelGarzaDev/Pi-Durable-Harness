@@ -7,6 +7,7 @@ const STOP_TEXT = {
 	done: "Keep going stopped: the task is done.",
 	cap: "Keep going stopped: the limit was reached. Send a message to continue.",
 	empty: "Keep going stopped: the last answer was empty.",
+	awaiting: "Keep going stopped: waiting for your reply.",
 };
 
 // The entry a stopped loop writes: { reason, text }. Returns the line to show, or null.
