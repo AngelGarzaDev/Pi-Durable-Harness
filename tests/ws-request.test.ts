@@ -26,6 +26,26 @@ test("ws-request: request stamps the injected id and resolves with the stamped r
 	assert.equal(requester.pendingCount(), 0, "pending drained after settle");
 });
 
+test("ws-request: a caller-supplied requestId is respected; invalid ones fall back to the injected id", async () => {
+	const { sent, requester } = fakeTransport();
+	const mine = requester.request({ type: "chat.earlier", requestId: "mine-1" });
+	assert.equal(JSON.parse(sent[0]).requestId, "mine-1", "caller-supplied id stamps the frame");
+	assert.equal(requester.settle({ type: "view-earlier", requestId: "mine-1" }), true, "caller-supplied id settles");
+	assert.deepEqual(await mine, { type: "view-earlier", requestId: "mine-1" });
+	const empty = requester.request({ type: "chat.earlier", requestId: "" });
+	assert.equal(JSON.parse(sent[1]).requestId, "id-1", "empty caller id falls back to the injected id");
+	requester.settle({ type: "view-earlier", requestId: "id-1" });
+	await empty;
+	const numeric = requester.request({ type: "chat.earlier", requestId: 42 });
+	assert.equal(JSON.parse(sent[2]).requestId, "id-2", "non-string caller id falls back to the injected id");
+	requester.settle({ type: "view-earlier", requestId: "id-2" });
+	await numeric;
+	const tooLong = requester.request({ type: "chat.earlier", requestId: "x".repeat(129) });
+	assert.equal(JSON.parse(sent[3]).requestId, "id-3", "over-long caller id falls back to the injected id");
+	requester.settle({ type: "view-earlier", requestId: "id-3" });
+	await tooLong;
+});
+
 test("ws-request: ids are per-request and out-of-order settles resolve/reject the right promises", async () => {
 	const { sent, requester } = fakeTransport();
 	const first = requester.request({ type: "settings.set" });
