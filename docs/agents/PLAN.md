@@ -268,7 +268,7 @@ Found 2026-12-22 by the independent reviewer of `agent/b-subagent-collapse` (fin
 - Build: `public/app.js` thinking builder branch only — `det.open = true` at build: each step's thinking appears expanded the moment the step commits (step-granular visibility during a run); within a session a manual collapse persists on the reused cached node until a conversation switch clears the cache. Subagent report rows stay closed. No CSS/server change. Token-level streaming is the follow-up card below.
 - Acceptance: messages-ui WA-3 pin updated same-strength (branch-anchored open-by-default pin; subagent branch slice never opens); targeted green (messages-ui, assistant-phases, kind-tags, show-filter, css-tokens, phone-ui); full suite vs 22-fail baseline; independent reviewer before merge (CHANGES-REQUESTED on wording/pins, recorded first in NOTES, fixed pre-merge); PR with pinned-head CI green merged via `github_merge`; closeout ticks this card. No deploy; prod untouched.
 
-## (owner) Live thinking and reply text in the work area [ ]
+## (owner) Live thinking and reply text in the work area [~] agent_b agent/b-live-stream
 
 - [ ] LIVE-STREAM live partial forwarding through the view protocol (LS-1 projection, LS-2 protocol and patch deltas, LS-3 browser live block, LS-4 limits) — Depends: nothing — cards/LIVE-STREAM.md
 

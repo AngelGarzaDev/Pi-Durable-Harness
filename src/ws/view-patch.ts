@@ -17,7 +17,7 @@
 // (middle removal, reorder, duplicate or id-less entries, non-array entries) also
 // degrades to "full", so a patch is only ever an append plus a possible drop-front.
 
-import type { ViewMessage } from "../../shared/protocol.js";
+import type { LiveDelta, LivePartial, ViewMessage } from "../../shared/protocol.js";
 
 // The settings/panel fields carried on every full view. Inside a patch they appear
 // only when their JSON changed vs the last broadcast snapshot; the requesting socket
@@ -51,6 +51,10 @@ export interface ViewPatchState {
 	seq: number;
 	entryIds: string[];
 	settings: ViewPatchSettings;
+	// LIVE-STREAM baseline: identity/lengths/kinds of the last broadcast live partial.
+	liveKey: string | null;
+	liveLengths: number[];
+	liveKinds: string[];
 	// True when the baseline degraded unreadable (non-array / id-less / duplicate ids).
 	// The next diff must go full even if entries are readable again — an empty entryIds
 	// list would otherwise vacuously prefix-match and patch, stranding ghost entries on
@@ -68,6 +72,7 @@ export type ViewPatchPayload = ViewPatchVolatile &
 		baseSeq: number;
 		entries: unknown[];
 		droppedIds: string[];
+		liveDelta: LiveDelta;
 	};
 
 export type ViewDiff =
@@ -78,7 +83,7 @@ export const VIEW_PATCH_SETTINGS_FIELDS = ["review", "keepGoing", "billionContex
 const SETTINGS_FIELDS = VIEW_PATCH_SETTINGS_FIELDS;
 
 export function createViewPatchState(): ViewPatchState {
-	return { seq: 0, entryIds: [], settings: {}, baselineUnreadable: false };
+	return { seq: 0, entryIds: [], settings: {}, baselineUnreadable: false, liveKey: null, liveLengths: [], liveKinds: [] };
 }
 
 function entryKey(entry: unknown): string | undefined {
@@ -103,6 +108,35 @@ function sameStrings(a: readonly string[], b: readonly string[]): boolean {
 	return a.length === b.length && a.every((value, i) => value === b[i]);
 }
 
+function liveStateOf(live: LivePartial | null | undefined): { liveKey: string | null; liveLengths: number[]; liveKinds: string[] } {
+	const blocks = live?.blocks ?? [];
+	return { liveKey: live ? live.key : null, liveLengths: blocks.map((b) => b.text.length), liveKinds: blocks.map((b) => b.kind) };
+}
+
+// LIVE-STREAM delta (LS-2): partials are cumulative snapshots, so diff successive ones by
+// block lengths. Appended-only growth ships just the new slices; any key change, block-count
+// change, shrink, or kind change ships a reset (step boundaries replace the whole partial).
+// Generation end (live null after non-null) resets to null so clients drop the live block in
+// the same pass the committed entry lands.
+function liveDeltaOf(state: ViewPatchState, live: LivePartial | null | undefined): LiveDelta {
+	const prevLengths = state.liveLengths ?? [];
+	const prevKinds = state.liveKinds ?? [];
+	if (!live) {
+		return state.liveKey === null && prevLengths.length === 0 ? null : { reset: true, live: null };
+	}
+	const lengths = live.blocks.map((b) => b.text.length);
+	const reset =
+		state.liveKey !== live.key ||
+		lengths.length !== prevLengths.length ||
+		lengths.some((n, i) => n < prevLengths[i]! || live.blocks[i]!.kind !== prevKinds[i]);
+	if (reset) return { reset: true, live };
+	const appends: { index: number; text: string }[] = [];
+	for (let i = 0; i < lengths.length; i++) {
+		if (lengths[i]! > prevLengths[i]!) appends.push({ index: i, text: live.blocks[i]!.text.slice(prevLengths[i]) });
+	}
+	return appends.length > 0 ? { key: live.key, appends } : null;
+}
+
 // Diff `full` against the last broadcast `state`. Pure: `state` is never mutated; the
 // caller commits `result.state` only after a successful build/broadcast.
 export function diffView(state: ViewPatchState, full: ViewMessage): ViewDiff {
@@ -112,15 +146,15 @@ export function diffView(state: ViewPatchState, full: ViewMessage): ViewDiff {
 	// Unreadable entries (non-array, id-less, duplicated) can never form a baseline:
 	// degrade to full with an empty baseline so later diffs degrade too, until a
 	// readable full view rebaselines.
-	if (!Array.isArray(rawEntries)) return { kind: "full", seq, state: { seq, entryIds: [], settings, baselineUnreadable: true } };
+	if (!Array.isArray(rawEntries)) return { kind: "full", seq, state: { seq, entryIds: [], settings, baselineUnreadable: true, ...liveStateOf(full.live) } };
 	const ids: string[] = [];
 	for (const entry of rawEntries) {
 		const key = entryKey(entry);
-		if (key === undefined) return { kind: "full", seq, state: { seq, entryIds: [], settings, baselineUnreadable: true } };
+		if (key === undefined) return { kind: "full", seq, state: { seq, entryIds: [], settings, baselineUnreadable: true, ...liveStateOf(full.live) } };
 		ids.push(key);
 	}
-	if (new Set(ids).size !== ids.length) return { kind: "full", seq, state: { seq, entryIds: [], settings, baselineUnreadable: true } };
-	const nextState: ViewPatchState = { seq, entryIds: ids, settings, baselineUnreadable: false };
+	if (new Set(ids).size !== ids.length) return { kind: "full", seq, state: { seq, entryIds: [], settings, baselineUnreadable: true, ...liveStateOf(full.live) } };
+	const nextState: ViewPatchState = { seq, entryIds: ids, settings, baselineUnreadable: false, ...liveStateOf(full.live) };
 	// First broadcast for the chat: the caller sends the full message itself.
 	if (state.seq === 0) return { kind: "full", seq, state: nextState };
 	if (state.baselineUnreadable) return { kind: "full", seq, state: nextState };
@@ -139,12 +173,14 @@ export function diffView(state: ViewPatchState, full: ViewMessage): ViewDiff {
 			changedSettings[field] = full[field];
 		}
 	}
+	const liveDelta = liveDeltaOf(state, full.live);
 	const patch: ViewPatchPayload = {
 		conversationId: full.conversationId,
 		seq,
 		baseSeq: state.seq,
 		entries: rawEntries.slice(kept.length),
 		droppedIds,
+		liveDelta,
 		notice: full.notice,
 		working: full.working,
 		workingDetail: full.workingDetail,

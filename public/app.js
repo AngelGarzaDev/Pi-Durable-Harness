@@ -20,6 +20,7 @@ import { kindIcon } from "./views/kind-icons.js";
 import { formatTurnHead, startsTurn, summarizeTurn, turnFirstLine } from "./views/turn-view.js";
 import { blockSignature, reconcileChildren } from "./block-cache.js";
 import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, delegateReportInfo, runningSubagentText, openSubagentMessage, cancelSubagentMessage, subagentCountsText, SUBAGENT_ICON } from "./views/delegate-view.js";
+import { liveBlocksOf, liveSignature } from "./views/live-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
 import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, settingsFolderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./views/sidebar-view.js";
@@ -1241,6 +1242,54 @@ function updateJumpHere() {
 out.addEventListener("scroll", updateJumpHere, { passive: true });
 window.addEventListener("resize", updateJumpHere);
 
+// LIVE-STREAM (LS-3): the one live block after the last entry while a generation is writing.
+// Thinking mirrors the committed thinking row (open details); reply text mirrors an interim
+// Note headed "Writing…" through the same markdown renderer. The block is rebuilt per applied
+// delta (server coalesces at 100 ms); hand-over is same-pass because the store's live value is
+// already null (generation-end reset) or the next step's partial when the committed entry lands.
+function buildLiveBlock(live) {
+	const box = document.createElement("div");
+	box.className = "entry live-entry";
+	for (const b of liveBlocksOf(live)) {
+		const kindSpan = document.createElement("span");
+		kindSpan.className = "kind-icon";
+		kindSpan.setAttribute("aria-hidden", "true");
+		if (b.kind === "thinking") {
+			kindSpan.innerHTML = kindIcon("thinking");
+			const div = document.createElement("div");
+			div.className = "thinking kind-thinking";
+			const det = document.createElement("details");
+			det.className = "thinking-row";
+			det.open = true;
+			const sum = document.createElement("summary");
+			sum.textContent = b.redacted ? "Thinking (hidden by the provider)" : `Thinking · ${b.lines} line${b.lines === 1 ? "" : "s"}`;
+			det.appendChild(sum);
+			if (!b.redacted) {
+				const pre = document.createElement("pre");
+				pre.className = "thinking-body";
+				pre.textContent = b.text;
+				det.appendChild(pre);
+			}
+			div.append(kindSpan, det);
+			box.appendChild(div);
+		} else {
+			kindSpan.innerHTML = kindIcon("note");
+			const div = document.createElement("div");
+			div.className = "assistant interim kind-note live-text";
+			const role = document.createElement("div");
+			role.className = "role";
+			role.textContent = b.heading;
+			const body = document.createElement("div");
+			body.className = "md";
+			body.innerHTML = renderMarkdown(b.text);
+			enhanceCode(body);
+			div.append(kindSpan, role, body);
+			box.appendChild(div);
+		}
+	}
+	return box;
+}
+
 function render(entries, conversationId, versions) {
 	const top = out.scrollTop;
 	if (conversationId !== undefined && conversationId !== null && conversationId !== appState.blockCacheConversationId) {
@@ -1565,6 +1614,15 @@ function render(entries, conversationId, versions) {
 		}
 	}
 	flushRun();
+	const liveNow = viewPatchStore.conversationId === conversationId ? viewPatchStore.live() : null;
+	if (liveNow && liveBlocksOf(liveNow).length > 0) {
+		const liveKey = `live:${conversationId}:${liveNow.key}`;
+		const liveEl = blockCache.get(liveKey, liveSignature(liveNow), () => buildLiveBlock(liveNow));
+		if (liveEl) {
+			ordered.push(liveEl);
+			usedKeys.add(liveKey);
+		}
+	}
 	// Reconcile the transcript with the ordered blocks in place (stale children dropped; blocks
 	// already in position are NOT moved — moving a node collapses the text selection inside it,
 	// which killed highlights on every agent action), and prune cached blocks no longer shown.
@@ -2312,7 +2370,7 @@ function onViewMessage(msg) {
 	appState.earlierLoading = false;
 	// Arch E2: a full view rebaselines the patch store at msg.seq; renders use the store's
 	// reconstructed entries (deep-equal to msg.view.entries).
-	const applied = viewPatchStore.applyFull(msg.conversationId, msg.seq, msg.view.entries);
+	const applied = viewPatchStore.applyFull(msg.conversationId, msg.seq, msg.view.entries, msg.live ?? null);
 	if (applied.gap) requestViewResync(); // malformed full: store kept last-good entries; ask the server for a fresh full
 	// PLAN LE2: a wholesale rebaseline clears any held-earlier segment, and the
 	// window's `before` cursor (entry just before the window, absent only at the
@@ -2395,7 +2453,7 @@ function onViewPatchMessage(msg) {
 	// held-earlier segment, so earlier entries exist above the window again
 	// even if the last full view started at the transcript beginning.
 	if (Array.isArray(msg.droppedIds) && msg.droppedIds.length) appState.hasEarlier = true;
-	if (applied.changed) renderViewEntries(applied.entries, msg.conversationId, applied.versions);
+	if (applied.changed || applied.liveChanged) renderViewEntries(applied.entries, msg.conversationId, applied.versions);
 	applyViewFields(msg, applied.entries);
 }
 // PLAN LE2: one backward page (ascending) prepended to the held segment. The

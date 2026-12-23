@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { ViewMessage } from "../shared/protocol.js";
+import type { LivePartial, ViewMessage } from "../shared/protocol.js";
 import { createViewPatchState, diffView, VIEW_PATCH_SETTINGS_FIELDS } from "../src/ws/view-patch.js";
 import { createViewPatchStore } from "../public/view-patch.js";
+import { livePartial } from "../src/agent/live-partial.js";
 
 // Arch E1 server diff builder (src/ws/view-patch.ts), pure: no socket, no server boot.
 // Entry fixture follows the Arch D shape (ids m00000…, ~200-char text, NOTES 2026-12-15).
@@ -38,6 +39,7 @@ function fullView(entries: unknown[], overrides: Partial<ViewMessage> = {}): Vie
 		subagents: [],
 		delegateCounts: { running: 0, max: 4 },
 		stats: {},
+		live: null,
 		...overrides,
 	};
 }
@@ -238,4 +240,88 @@ test("patch bytes for one appended entry do not grow with chat length", () => {
 	assert.ok(at200 <= at10 * 1.5, `patch at 200 (${at200} B) grew vs patch at 10 (${at10} B)`);
 	const full200 = Buffer.byteLength(JSON.stringify(fullView(makeEntries(0, 200))));
 	assert.ok(at200 < full200 / 5, `patch (${at200} B) not far below full 200-entry payload (${full200} B)`);
+});
+
+// LIVE-STREAM (LS-2): liveDelta derivation in the server diff builder.
+function liveOf(key: string, blocks: LivePartial["blocks"]): LivePartial {
+	return { key, blocks };
+}
+
+test("live: first broadcast baseline carries the live key and lengths", () => {
+	const state = baseline(makeEntries(0, 3), { live: liveOf("k1", [{ kind: "thinking", text: "abc" }, { kind: "text", text: "de" }]) });
+	assert.equal(state.liveKey, "k1");
+	assert.deepEqual(state.liveLengths, [3, 2]);
+	assert.deepEqual(state.liveKinds, ["thinking", "text"]);
+});
+
+test("live: appended-only growth ships just the new slices", () => {
+	const state = baseline(makeEntries(0, 3), { live: liveOf("k1", [{ kind: "thinking", text: "abc" }, { kind: "text", text: "de" }]) });
+	const diff = diffView(state, fullView(makeEntries(0, 3), { live: liveOf("k1", [{ kind: "thinking", text: "abcdef" }, { kind: "text", text: "de" }]) }));
+	assert.equal(diff.kind, "patch");
+	if (diff.kind !== "patch") return;
+	assert.deepEqual(diff.patch.liveDelta, { key: "k1", appends: [{ index: 0, text: "def" }] });
+	assert.deepEqual(diff.state.liveLengths, [6, 2]);
+});
+
+test("live: unchanged partial ships a null delta", () => {
+	const state = baseline(makeEntries(0, 3), { live: liveOf("k1", [{ kind: "thinking", text: "abc" }]) });
+	const diff = diffView(state, fullView(makeEntries(0, 4), { live: liveOf("k1", [{ kind: "thinking", text: "abc" }]) }));
+	assert.equal(diff.kind, "patch");
+	if (diff.kind !== "patch") return;
+	assert.equal(diff.patch.liveDelta, null);
+});
+
+test("live: key change, shrink, block added, and kind change all reset", () => {
+	const start = liveOf("k1", [{ kind: "thinking", text: "abcdef" }]);
+	const resets: LivePartial[] = [
+		liveOf("k2", [{ kind: "thinking", text: "abcdef" }]),
+		liveOf("k1", [{ kind: "thinking", text: "abc" }]),
+		liveOf("k1", [{ kind: "thinking", text: "abcdef" }, { kind: "text", text: "x" }]),
+		liveOf("k1", [{ kind: "text", text: "abcdef" }]),
+	];
+	for (const next of resets) {
+		const state = baseline(makeEntries(0, 3), { live: start });
+		const diff = diffView(state, fullView(makeEntries(0, 3), { live: next }));
+		assert.equal(diff.kind, "patch");
+		if (diff.kind !== "patch") return;
+		assert.deepEqual(diff.patch.liveDelta, { reset: true, live: next });
+	}
+});
+
+test("live: generation end resets to null once, then stays quiet", () => {
+	const state = baseline(makeEntries(0, 3), { live: liveOf("k1", [{ kind: "thinking", text: "abc" }]) });
+	const ended = diffView(state, fullView(makeEntries(0, 3), { live: null }));
+	assert.equal(ended.kind, "patch");
+	if (ended.kind !== "patch") return;
+	assert.deepEqual(ended.patch.liveDelta, { reset: true, live: null });
+	assert.equal(ended.state.liveKey, null);
+	assert.deepEqual(ended.state.liveLengths, []);
+	const quiet = diffView(ended.state, fullView(makeEntries(0, 4), { live: null }));
+	assert.equal(quiet.kind, "patch");
+	if (quiet.kind !== "patch") return;
+	assert.equal(quiet.patch.liveDelta, null);
+});
+
+test("liveDelta: crossing the 64KB cap resets on every capped advance (sliding suffix never appends)", () => {
+	const docsFor = (n: number) => ({
+		"pi.live": {
+			run: { taskId: 7 },
+			generation: { attempt: 1, message: { timestamp: 123, content: [{ type: "text", text: "a".repeat(n - 1) + "b" }] } },
+		},
+	});
+	const live1 = livePartial(docsFor(65000))!;
+	const live2 = livePartial(docsFor(70000))!;
+	const live3 = livePartial(docsFor(71000))!;
+	assert.notEqual(live1.key, live2.key, "cap engagement changes the key");
+	assert.notEqual(live2.key, live3.key, "each capped advance changes the key again");
+	assert.ok(live2.blocks[0]!.text.startsWith("…"), "capped projection leads with the ellipsis");
+	const state = baseline([], { live: live1 });
+	const d2 = diffView(state, fullView([], { live: live2 }));
+	assert.equal(d2.kind, "patch");
+	if (d2.kind !== "patch") return;
+	assert.deepEqual(d2.patch.liveDelta, { reset: true, live: live2 });
+	const d3 = diffView(d2.state, fullView([], { live: live3 }));
+	assert.equal(d3.kind, "patch");
+	if (d3.kind !== "patch") return;
+	assert.deepEqual(d3.patch.liveDelta, { reset: true, live: live3 });
 });

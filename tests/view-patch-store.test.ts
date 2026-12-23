@@ -343,3 +343,66 @@ test("conversation change and reset re-version entries (E-followup)", () => {
 	const after = store.applyFull(7, 1, [makeEntry(1)]);
 	assert.notEqual(after.versions[0], other.versions[0]);
 });
+
+// LIVE-STREAM (LS-2): the client store keeps the live partial beside entries;
+// appends apply only on a key match, anything else is a gap (resync).
+test("live: applyFull stores the live partial beside entries", () => {
+	const store = createViewPatchStore();
+	const live = { key: "k1", blocks: [{ kind: "thinking", text: "abc" }] };
+	store.applyFull(7, 1, makeEntries(0, 2), live);
+	assert.deepEqual(store.live(), live);
+	store.applyFull(7, 2, makeEntries(0, 2));
+	assert.equal(store.live(), null, "a full view without live rebaselines to no live block");
+});
+
+test("live: key-matched appends grow the stored partial and report liveChanged only", () => {
+	const store = createViewPatchStore();
+	store.applyFull(7, 1, makeEntries(0, 2), { key: "k1", blocks: [{ kind: "thinking", text: "abc" }, { kind: "text", text: "de" }] });
+	const result = store.applyPatch(patch({ liveDelta: { key: "k1", appends: [{ index: 0, text: "def" }, { index: 1, text: "f" }] } }));
+	assert.equal(result.gap, undefined);
+	assert.equal(result.changed, false);
+	assert.equal(result.liveChanged, true);
+	assert.deepEqual(store.live(), { key: "k1", blocks: [{ kind: "thinking", text: "abcdef" }, { kind: "text", text: "def" }] });
+});
+
+test("live: appends on a stale key are a gap and mutate nothing", () => {
+	const store = createViewPatchStore();
+	store.applyFull(7, 1, makeEntries(0, 2), { key: "k1", blocks: [{ kind: "thinking", text: "abc" }] });
+	const seqBefore = store.seq;
+	const result = store.applyPatch(patch({ entries: [makeEntry(2)], liveDelta: { key: "other", appends: [{ index: 0, text: "x" }] } }));
+	assert.equal(result.gap, true);
+	assert.equal(store.stale, true);
+	assert.equal(store.seq, seqBefore);
+	assert.deepEqual(store.entries(), makeEntries(0, 2));
+	assert.deepEqual(store.live(), { key: "k1", blocks: [{ kind: "thinking", text: "abc" }] });
+});
+
+test("live: generation-end reset drops the block in the same patch as the committed entry", () => {
+	const store = createViewPatchStore();
+	store.applyFull(7, 1, makeEntries(0, 2), { key: "k1", blocks: [{ kind: "thinking", text: "abc" }] });
+	const result = store.applyPatch(patch({ entries: [makeEntry(2)], liveDelta: { reset: true, live: null } }));
+	assert.equal(result.gap, undefined);
+	assert.equal(result.changed, true);
+	assert.equal(result.liveChanged, true);
+	assert.equal(store.live(), null);
+	assert.deepEqual(store.entries(), makeEntries(0, 3));
+});
+
+test("live: a malformed reset payload is a gap, not a throw", () => {
+	const store = createViewPatchStore();
+	store.applyFull(7, 1, makeEntries(0, 2), { key: "k1", blocks: [{ kind: "thinking", text: "abc" }] });
+	const result = store.applyPatch(patch({ liveDelta: { reset: true, live: { key: 7, blocks: "no" } } }));
+	assert.equal(result.gap, true);
+	assert.equal(store.stale, true);
+	assert.deepEqual(store.live(), { key: "k1", blocks: [{ kind: "thinking", text: "abc" }] });
+});
+
+test("live: a malformed full view on a conversation switch drops the previous live partial", () => {
+	const store = createViewPatchStore();
+	store.applyFull(7, 1, makeEntries(0, 2), { key: "k1", blocks: [{ kind: "text", text: "hi" }] });
+	assert.deepEqual(store.live(), { key: "k1", blocks: [{ kind: "text", text: "hi" }] });
+	const result = store.applyFull(9, 1, "bad" as never);
+	assert.equal(result.gap, true);
+	assert.equal(store.conversationId, 9);
+	assert.equal(store.live(), null);
+});
