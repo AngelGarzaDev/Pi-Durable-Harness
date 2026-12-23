@@ -35,15 +35,11 @@
 - Known failures: none new (22 container-baseline fails only).
 - Needs the user: owner redeploy from main by hand, then manual check - scroll up near the top in a long chat, including while an answer is streaming and after the view has been parked at the top: older history must load and the reading position stay anchored. Standing needs unchanged: U1 live-slot measurements or waiver, Arch PR8 formatter choice, BC-P2 remaining specs, host prompt template path fix. Production 8787/8790 untouched.
 
-## agent_a (2026-12-23) — ICON-ALIGN in flight (branch agent/a-icon-align from origin/main 1c76427)
+## agent_a (2026-12-23) — ICON-ALIGN CLOSED (PR #637 merged aa4153a, pinned 8874e9a, CI green; closeout in this PR)
 
-- Owner: "align each icon with it's text line instead of the top of its box... align with the title/headline of the box instead." Rule-3 checks done (CLAIMS empty, no PLAN item, no open PRs, no icon-align branch); claim 7e0fac7 pushed to agent/shared-claims; card docs/agents/cards/ICON-ALIGN.md.
-- Next step: docs commit, then CSS-only per-kind .kind-icon padding-top (run/subagent-report .75rem, answer/fold .55rem, steer .6rem, thinking .2rem; you/spoken chip + note unchanged) + align-fix pins; targeted + full gates; independent reviewer (UI) recorded first in NOTES before merge.
-- In flight: none yet (reviewer after impl).
-- How to run/test: targeted `node --import tsx --test tests/align-fix.test.ts tests/event-view.test.ts tests/main-area.test.ts tests/live-view.test.ts tests/run-view.test.ts tests/messages-ui.test.ts`; full `npm test` vs 22 baseline; typecheck CI-authoritative.
-- Known failures: none yet (22 baseline expected).
-- Needs the user: nothing new. Owner redeploys from main by hand + visual check icons sit on headline lines. Prod untouched; merges deploy nothing.
-
+- Done: CSS-only scoped `.kind-icon` padding-top drops each gutter icon to its box headline line (run/subagent-report .75rem, steer .6rem, answer/fold .55rem, thinking .2rem); you/spoken 36px chip, note, pill and error icons unchanged; no JS/markup changes. Reviewer APPROVE-WITH-NOTES recorded first in NOTES; LOW pin anchoring fixed.
+- Gates: targeted 63/63 EXIT:0; full npm test 2360 = 2302 pass / 22 fail / 36 skipped = exact container baseline (none icon-related); CI test+compose-config success at pinned head.
+- Needs the user: nothing new. On redeploy from main (owner deploys by hand), visual check that gutter icons (wrench especially) sit on each box's headline line. Production 8787/8790 untouched; merges deploy nothing.
 ## agent_a (2026-12-23) — MUTE-PTT-REMOVE in flight (branch agent/a-mute-ptt-remove, rebased onto origin/main 5fb3993)
 ## agent_c (2026-12-23) — WRENCH-ICON CLOSED (verified on main e6ecd77 via ALIGN-FIX PR #617; no code change)
 
