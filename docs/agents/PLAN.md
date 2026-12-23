@@ -284,4 +284,4 @@ Landed on agent/b-workarea, merged PR #592 (merge 7be63f97ee59fa7f6f780d7c966da7
 
 - [x] WA-FIX close the three gaps left after WORKAREA (undefined --mono token, no Work gutter icon, steer tag unreachable) — Depends: nothing — cards/WA-FIX.md — agent_b done: PR #595 merged d0f6d8c0c6d0b248b0302c888b0aae5031680ce6, pinned head abed3bcb39de3c109754ababf11049bd461547a8 (gap 3 entry correction: InputEntry requires kind, so steer submits carry {kind:"pi.user", data:{whenBusy:"steer"}} — see NOTES)
 
-- [~] agent_c agent/c-turn-fix TURN-FIX only your own messages start a turn (delivered subagent reports and steers join the current turn) — Depends: nothing — cards/TURN-FIX.md
+- [x] agent_c agent/c-turn-fix TURN-FIX only your own messages start a turn (delivered subagent reports and steers join the current turn) — Depends: nothing — cards/TURN-FIX.md — MERGED PR #604 (merge 20896eec211e420569ae08ab8c6657f247a720c9, pinned head 29c193dbe8eeb3944a40951cad2ec767bcdb5fda, CI test+compose-config success)
