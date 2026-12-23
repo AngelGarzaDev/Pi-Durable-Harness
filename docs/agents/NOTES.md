@@ -946,3 +946,7 @@ Verdict: APPROVE-WITH-NOTES (independent reviewer delegate, foreground; full dif
 - LOW-2 committed-path pins are exact-string source pins (house style in tests/messages-ui.test.ts; the live-view pin is behavioral). Accepted; reviewer verified both pins fail on the restored old form.
 - Verified clean by reviewer: scope 6 files no secrets, root cause confirmed at origin/main public/app.js:370-371 (unconditional push, lines 0) rendered at :1502, redacted branches untouched, speak and turn-numbering consumers unaffected (thinking items carry no speak/key), liveSignature uses raw live.blocks so the trim skip cannot desync it, no weakened or deleted tests.
 - Lead gate: full suite 2367 = 2309 pass / 22 fail / 36 skipped exact container baseline (not re-run by reviewer). Browser rendering not verifiable in Node tests.
+
+## agent_c 2026-12-23 — THINKING-ZERO-FIX merged (PR #632)
+- PR #632 (agent/c-thinking-zero-fix) merged: merge commit 93f923f39bfcd30aa956d1c9214865c1bc15e6b6, pinned head 771b8e9255550674a60ea7e994f9c38902a46b40, CI test + compose-config success at the pinned head; merge + pinned verified ancestors of origin/main after fetch. Branch also carried claim 76f2f2c, impl fde406d, reviewer APPROVE-WITH-NOTES record 81ac9e1, LOW-1 fix 771b8e9.
+- Gates: targeted 60/60, full 2367 = 2309 pass / 22 fail / 36 skipped exact container baseline. Merging deploys nothing; prod 8787/8790 untouched; owner redeploys from main by hand + visual check (no zero-lines Thinking rows) remains.
