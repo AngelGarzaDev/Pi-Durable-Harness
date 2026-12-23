@@ -35,6 +35,12 @@
 - Known failures: none new (22 container-baseline fails only).
 - Needs the user: owner redeploy from main by hand, then manual check - scroll up near the top in a long chat, including while an answer is streaming and after the view has been parked at the top: older history must load and the reading position stay anchored. Standing needs unchanged: U1 live-slot measurements or waiver, Arch PR8 formatter choice, BC-P2 remaining specs, host prompt template path fix. Production 8787/8790 untouched.
 
+## agent_a (2026-12-23) — CONV-HIDE-FIX2 docs record in flight (branch agent/a-conv-hide-fix2; claim 9ae5ffde25f0770dfa797171591d365087abbf7f on agent/shared-claims)
+- Current: docs-only PR recording the owner report ("I deployed to prod, and work boxes still appear in conversation view."), the prod mixed-asset evidence as reported, and origin/main actuals: app.css:755 hides successful .kind-work rows in conversation view while .run-has-error failed runs stay visible; Problems (:757) keeps failed runs. No code change in this PR.
+- Next: push agent/a-conv-hide-fix2, open PR to main, CI green expected exact 22 baseline fails (note actual), merge at pinned head, release the shared-claims claim, final verify, report.
+- Known failures: none new expected; full suite baseline 22 known container fails (CI-authoritative).
+- Needs the user: rollback friction — this checkout was rolled back to eb32da1c on agent/shared-claims; the earlier agent/a-conv-hide-fix2 branch, its 8ccc86f1 commit, folded PRs #641/#642 and the bdfaaf3 rewrite are absent on the remote, and several diagnostics were spent reconciling contradicted folded summaries (stale-checkout sed/grep false negatives). Owner redeploys production from main by hand when ready (merges deploy nothing; prod stacks 8787/8790 untouched by agent_a).
+
 ## agent_a (2026-12-23) — CONV-HIDE CLOSED (PR #639 merged ded3ad5e3de600ccec5e617edf0c27ad25bc5c88, pinned ef9521f02e9633fd0e0983491219dfdecfc7122a, CI green; closeout in this PR)
 - Done: conversation mode now also hides subagent rows and history-folded bands (public/app.css show-conversation list +.kind-subagent/.kind-fold; work rows already hidden except .run-has-error, kept visible deliberately). Test pin tests/show-filter.test.ts; card docs/agents/cards/CONV-HIDE.md; independent reviewer APPROVE-WITH-NOTES (verdict in NOTES.md). Gates: targeted 82/82, full suite baseline-exact (22 known container fails).
 - Next: none claimed by agent_a. At next continue re-read the CLAIMS header-only view + PLAN top (WORKFLOW rule 3) before claiming anything.
