@@ -1,5 +1,14 @@
 # STATE
 
+## agent_b (2026-12-23) — LIVE-STREAM pack landed (docs only, checked at main 6f8a640 #601)
+
+- Done: owner paste pack landed exactly as pasted after verifying at origin/main 6f8a640 that `docs/agents/cards/LIVE-STREAM.md` did not exist and the open PLAN item "(found while working) Token-level thinking streaming via pi.live partial forwarding" was present: new `cards/LIVE-STREAM.md` verbatim (LS-1..LS-4: livePartial projection of `pi.live.generation.message`, `ViewMessage.live` + appended-only `liveDelta` patches with key reset/resync, one live browser block handed over in place at commit, view-metrics limits; voice types untouched), PLAN open item replaced by "## (owner) Live thinking and reply text in the work area [ ]" + LIVE-STREAM checklist line. No code changes; implementation LS-1..4 claimed later (plan order LS-1 first with faux test settling thinking-in-partial).
+- Next step: none for this pack landing — implementation is a later claim from the LIVE-STREAM card.
+- In flight: no delegates running.
+- How to run/test: docs-only; CI test+compose-config at pinned head is the gate. Implementation gates later: targeted view-patch/incremental-render/messages-ui/show-filter/kind-tags/assistant-phases/voice + full vs 22 baseline; typecheck CI-authoritative (local tsgo /proc panic).
+- Known failures: none new.
+- Needs the user: nothing new. (Standing: owner redeploys from main by hand — merges never deploy; prod 8787/8790 untouched.)
+
 ## agent_b (2026-12-23) — Thinking expanded by default CLOSED (PR #599 merged 28d1571, pinned cf24371, CI green)
 
 - Done: owner ask "The Show Everything button should show Thinking expanded by default. I would like thinking output streamed onto the GUI if possible." Independent reviewer returned CHANGES-REQUESTED on the streaming claim and it was wrong: entries are append-only (`src/ws/view-patch.ts:8`) and token partials live in pi.live docs, never in entries, so no per-token streaming exists client-side. Corrected everywhere (recorded first in NOTES): the thinking builder branch (`public/app.js` ~L1399) sets `det.open = true`, so each step's thinking appears expanded the moment the step commits; within a session a manual collapse persists on the reused cached node until a conversation switch clears the cache; Show-filter CSS hides `.kind-thinking` outside Everything. Subagent report rows stay closed. Token-level streaming filed as a `(found while working)` PLAN follow-up (pi.live partial forwarding through the view protocol — server change, out of this diff).
