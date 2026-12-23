@@ -6,12 +6,12 @@
 - How to run/test: targeted `node --import tsx --test tests/codemode.test.ts tests/codemode-narrowed.test.ts tests/harness-settings.test.ts` (12/12, 7/7, 2/2 at merge); full `npm test` vs 22 known container fails (2304 = 2246 pass / 22 fail / 36 skipped at merge); typecheck CI-authoritative (local tsgo unavailable).
 - Known failures: none new.
 - Needs the user: nothing for this card. (Standing: redeploy prod from main by hand incl. EGRESS_ALLOW_CIDRS; U1 owner legs/device QA or waivers; voice umbrella. Production 8787/8790 untouched.)
-## agent_b (2026-12-22) — WA-FIX card pack landed on agent/b-wa-fix-pack (off origin/main ad8010e, #593)
+## agent_b (2026-12-22) — WA-FIX implementation IN FLIGHT on agent/b-wa-fix (off origin/main 49537dd, #594)
 
-- Current task: owner paste pack "WA-FIX card (work area redesign follow-up)" after a read-only spec check of PR #592 found three gaps (undefined --mono token in app.css, no Work gutter icon on run blocks, WA-6 steered-mid-run tag unreachable because submit drafts never carry entry data). Landing exactly as pasted: new docs/agents/cards/WA-FIX.md + PLAN line. Verified against origin/main ad8010e first (no WA-FIX file or PLAN line existed). No WA-FIX implementation claimed by agent_b in this PR — the card is for whoever claims it next.
-- Next step: commit docs naming agent_b, push/PR (omit repo param), CI poll pinned head, merge exact sha, verify ancestor, final report.
-- In flight: no delegates running.
-- How to run/test: docs-only change; CI test+compose-config at pinned head is the gate.
+- Current task: owner "Claim and work" on docs/agents/cards/WA-FIX.md (three gaps after PR #592): Gap 1 define --mono in :root, use var(--mono) at .fold-band-text, CSS pin test; Gap 2 Work gutter icon in renderRun (keep amber rule); Gap 3 server passes entry:{data:{whenBusy:"steer"}} on steer submits (handlers-chat.ts x3) so the WA-6 tag can show, follow-ups unmarked. Acceptance: targeted kind-tags/run-view/messages-ui/steer-queued/steer-view + full gate vs 22 baseline; independent reviewer before merge; pinned CI.
+- Next step: Gap 1+2 edits/tests; Gap 3 after researcher confirms appendInput draft entry shape; commit per gap naming agent_b; PR (omit repo param), CI poll, merge exact sha, closeout (PLAN tick [x] w/ SHAs, STATE CLOSED, NOTES record).
+- In flight: researcher verifying installed pi-durable appendInput/draft entry shape + handlers-chat steer sites + steer test patterns (read-only, background).
+- How to run/test: targeted `node --import tsx --test tests/<files>`; full `npm test` vs 22 known container fails (/workspace/durable-web-b/base-fails.txt, strip `(…ms)`); typecheck CI-authoritative (local tsgo /proc panic; use check-run annotations if CI fails).
 - Known failures: none new (22 container-baseline fails locally only).
 - Needs the user: nothing new. (Standing: owner redeploys from main by hand — merging deploys nothing; prod 8787/8790 untouched.)
 

@@ -1079,6 +1079,10 @@ function renderRun(items) {
 	});
 	const head = document.createElement("summary");
 	head.className = "run-summary";
+	const icon = document.createElement("span");
+	icon.className = "kind-icon run-icon";
+	icon.innerHTML = kindIcon("work");
+	head.appendChild(icon);
 	const summaryText = document.createElement("span");
 	summaryText.className = "run-text";
 	summaryText.textContent = work.label;

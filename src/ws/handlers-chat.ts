@@ -36,7 +36,10 @@ export const handleSubmit: WsHandler<"chat.submit"> = async (ctx, socket, msg) =
 		if (refreshed.error) return sendResult(socket, false, { error: refreshed.error });
 		if (refreshed.changed) await socket.applyChat(socket.active, socket.active.id);
 	}
-	ctx.watchTurnLimit(socket.active, await socket.active.submit({ type: "input", content, whenBusy }, context));
+	// WA-FIX gap 3: a steer submit carries entry data so the transcript can tag it "steered mid-run";
+	// follow-ups stay plain pi.user entries with no data.
+	const entry = whenBusy === "steer" ? { kind: "pi.user", data: { whenBusy: "steer" } } : undefined;
+	ctx.watchTurnLimit(socket.active, await socket.active.submit({ type: "input", content, whenBusy, ...(entry ? { entry } : {}) }, context));
 	ctx.explicitStops.clear(socket.active.id);
 	socket.stampActivity(socket.active.id);
 	const key = String(socket.active.id);
@@ -116,7 +119,7 @@ export const handleQueuedSteerNow: WsHandler<"chat.queued-steer-now"> = async (c
 	const result = await ctx.harness.abortSubmission(msg.id as unknown as SubmissionId, context, socket.active.id);
 	if (result !== "aborted") return;
 	try {
-		ctx.watchTurnLimit(socket.active, await socket.active.submit({ type: "input", content: text, whenBusy: "steer" }, context));
+		ctx.watchTurnLimit(socket.active, await socket.active.submit({ type: "input", content: text, whenBusy: "steer", entry: { kind: "pi.user", data: { whenBusy: "steer" } } }, context));
 		ctx.explicitStops.clear(socket.active.id);
 	} catch {
 		return sendResult(socket, false, { error: "Steer now could not be sent — your message has been restored in the composer below.", restoreText: text });
