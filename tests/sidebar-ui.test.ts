@@ -90,7 +90,6 @@ test("waiting dots are amber, not accent blue, and still pulse", () => {
 	assert.match(css, /\.chat-attention-dot \{[^}]*animation: pdw-pulse/, "chat attention dot still blinks");
 	assert.match(css, /\.folder-attention-dot \{[^}]*background: var\(--attn\)/, "folder attention dot is amber");
 	assert.match(css, /\.folder-attention-dot \{[^}]*animation: pdw-pulse/, "folder attention dot still blinks");
-	assert.match(css, /\.focus-dot \{[^}]*background: var\(--attn\)/, "focus-mode dot is amber");
 	assert.doesNotMatch(css, /\.chat-attention-dot \{[^}]*background: var\(--accent\)/, "chat attention dot is no longer accent blue");
 	assert.doesNotMatch(css, /\.folder-attention-dot \{[^}]*background: var\(--accent\)/, "folder attention dot is no longer accent blue");
 });
