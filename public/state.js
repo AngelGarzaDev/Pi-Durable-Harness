@@ -241,6 +241,8 @@ export const appState = {
 	// window does not start at the transcript beginning (earlier entries exist).
 	earlierGeneration: undefined,
 	earlierLoading: false,
+	earlierRequestId: null,
+	earlierGens: new Map(),
 	hasEarlier: false,
 	blockCacheConversationId: null,
 	collapsed: parseStringSet(tryLocalGet(collapsedKey)),
