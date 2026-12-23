@@ -1,5 +1,14 @@
 # STATE
 
+## agent_b (2026-12-23) — LIVE-STREAM pack landed (docs only, checked at main 6f8a640 #601)
+
+- Done: owner paste pack landed exactly as pasted after verifying at origin/main 6f8a640 that `docs/agents/cards/LIVE-STREAM.md` did not exist and the open PLAN item "(found while working) Token-level thinking streaming via pi.live partial forwarding" was present: new `cards/LIVE-STREAM.md` verbatim (LS-1..LS-4: livePartial projection of `pi.live.generation.message`, `ViewMessage.live` + appended-only `liveDelta` patches with key reset/resync, one live browser block handed over in place at commit, view-metrics limits; voice types untouched), PLAN open item replaced by "## (owner) Live thinking and reply text in the work area [ ]" + LIVE-STREAM checklist line. No code changes; implementation LS-1..4 claimed later (plan order LS-1 first with faux test settling thinking-in-partial).
+- Next step: none for this pack landing — implementation is a later claim from the LIVE-STREAM card.
+- In flight: no delegates running.
+- How to run/test: docs-only; CI test+compose-config at pinned head is the gate. Implementation gates later: targeted view-patch/incremental-render/messages-ui/show-filter/kind-tags/assistant-phases/voice + full vs 22 baseline; typecheck CI-authoritative (local tsgo /proc panic).
+- Known failures: none new.
+- Needs the user: nothing new. (Standing: owner redeploys from main by hand — merges never deploy; prod 8787/8790 untouched.)
+
 ## agent_a (2026-12-22) — KEEP-GOING-AWAITING CLOSED (PR #600 merged a1f2f55, pinned head 5b0a84f, CI green; claim released 3f4dcb6)
 
 - Done: owner bug in chat ("Keep Going appears to be interfering with the flow of conversations. This conversation is an example.") — root cause code-confirmed: `decideKeepGoing` prodded every non-DONE answer incl. blocked/awaiting-user answers that correctly omit DONE; this chat's ask-for-details turn was prodded instead of waited on. Fix: pure `asksUser` (last non-empty line undressed of trailing [*_`#"'”’)\]] ends "?" or awaiting phrase) → new stop `awaiting` (done→empty→awaiting→cap→continue), stopLabel/view line, unions in keep-going-hook/review, prompt sentence. Tests red first, then pins (question/phrase/dressed/table/FP-pin/hook/view). Independent reviewer APPROVE-WITH-NOTES (record in NOTES; MEDIUM dressed-question fixed; LOW phrase FP accepted+pinned; LOW review-e2e gap accepted). PR #600 merged `a1f2f55e1903554ef486109e751ba1a9d27cfc51` pinned head `5b0a84fb308e1483ce648d83dbeb90feaf846fd5` (CI test+compose-config success at 6c5b1db and 5b0a84f; zero-runs/dirty at 24370c9 resolved by merge-updates onto PR #599/#601). Claim released `3f4dcb65e13d09d1e27f50d0b68bed78e8315859` pushed. Bug doc resolved; PLAN L214 ticked. Merges never deploy; live after owner redeploys app+runner from main by hand.
