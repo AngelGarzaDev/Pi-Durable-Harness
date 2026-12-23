@@ -52,11 +52,11 @@ test("delivered delegate reports render as a closed subagent row, not a user box
 	assert.match(app, /subagent-report-body/, "full report text stays in the expandable body");
 	assert.match(app, /body\.classList\.toggle\("queued-expanded"\)/, "queued card click expands the clamped line");
 	const css = readFileSync(join(root, "public", "app.css"), "utf8");
-	assert.match(css, /\.subagent-report-row > summary \{[^}]*color: var\(--k-subagent\)/, "summary tinted by the subagent kind token");
+	assert.match(css, /\.subagent-report-badge \{[^}]*color: var\(--k-subagent\)/, "summary tinted by the subagent kind token");
 	assert.match(css, /\.queued-text \{ white-space: nowrap;/, "queued text is one line by default");
 	assert.match(css, /\.queued-text\.queued-expanded \{ white-space: pre-wrap;/, "expanded queued text wraps");
-	assert.match(css, /\.kind-error, \.entry > \.kind-subagent \{ position: relative; padding-left: 2\.6rem; \}/, "report rows sit in the kind gutter");
-	assert.match(css, /\.entry > \.user\.kind-subagent \{ align-self: stretch; max-width: none; background: transparent; \}/, "report rows are not user bubbles despite cls user");
+	assert.match(css, /\.kind-subagent,[^}]*display: grid; grid-template-columns: 36px minmax\(0, 1fr\);/, "report rows sit in the kind gutter");
+	assert.match(css, /\.entry > \.user\.kind-subagent \.kind-body \{ background: transparent; \}/, "report rows are not user bubbles despite cls user");
 	assert.match(css, /show-problems \.kind-subagent\[data-report-status="done"\]/, "finished reports stay out of Problems");
 	assert.match(css, /show-problems \.kind-subagent\[data-report-status="finished"\]/, "legacy finished reports stay out of Problems");
 	assert.match(app, /data-report-status/, "builder stamps the report status for the filter");
