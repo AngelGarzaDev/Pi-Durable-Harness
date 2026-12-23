@@ -751,7 +751,8 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
 .showfilter button { min-height: 36px; padding: 0 .7rem; border: 0; border-radius: 0; background: transparent; color: var(--muted); cursor: pointer; }
 @media (pointer: coarse) { .showfilter button { min-height: 44px; } }
 .showfilter button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
-#transcript.show-conversation :is(.kind-work:not(.run-has-error), .kind-thinking, .kind-note, .kind-event) { display: none; }
+/* CONV-HIDE: conversation mode also hides subagent rows and history-folded bands; failed work runs stay visible as in Problems mode. */
+#transcript.show-conversation :is(.kind-work:not(.run-has-error), .kind-thinking, .kind-note, .kind-event, .kind-subagent, .kind-fold) { display: none; }
 #transcript.show-problems :is(.kind-you, .kind-spoken, .kind-steer, .kind-answer, .kind-note, .kind-thinking, .kind-fold) { display: none; }
 #transcript.show-problems .kind-work:not(.run-has-error) { display: none; }
 #transcript.show-problems .kind-event:not(.pill-fail) { display: none; }
