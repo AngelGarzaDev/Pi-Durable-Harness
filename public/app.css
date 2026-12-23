@@ -288,7 +288,9 @@ body.resizing { cursor: col-resize; user-select: none; }
 /* Focus mode (single chat): like Pi in a fullscreen terminal — no chats bar, no header, just the
    transcript, composer and stats footer, with a wider column. app.js toggles body.focus-mode
    from the #focusbtn button / Ctrl+. and keeps the choice in this browser (public/focus-view.js). */
-body.focus-mode #chats, body.focus-mode #chatsplit, body.focus-mode #top { display: none; }
+body.focus-mode #chats, body.focus-mode #chatsplit { display: none; }
+body.focus-mode #top { height: auto; min-height: 0; padding: .35rem .75rem; border-bottom: 0; justify-content: flex-end; }
+body.focus-mode #top > :not(#showfilter) { display: none; }
 body.focus-mode #chatpanel { display: none !important; }
 body.focus-mode #main { --col: 64rem; }
 #focusexit { position: fixed; top: .55rem; right: .8rem; z-index: 30; display: inline-flex; align-items: center; gap: .45rem; opacity: .55; }
@@ -387,8 +389,9 @@ body.focus-mode #main { --col: 64rem; }
 #main > #updatebar { margin: .6rem 1rem 0; border-radius: var(--radius-sm); }
 
 /* transcript: scrolls across the whole main column, content stays in the centred column */
-#transcript { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 1.25rem 1.5rem 1rem; display: flex; flex-direction: column; scroll-behavior: smooth; }
+#transcript { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 1.25rem 1.5rem 1rem; display: flex; flex-direction: row; flex-wrap: wrap; scroll-behavior: smooth; }
 #transcript > * { width: 100%; max-width: var(--col); margin-left: auto; margin-right: auto; flex: none; }
+#transcript > .entry-pill { width: auto; max-width: none; flex: 0 1 auto; }
 #transcript:empty::before { content: "What are we working on?"; margin: auto; color: var(--muted); font-size: var(--fs-hero); font-weight: 500; letter-spacing: -.01em; }
 /* child-chat banner (Card 4E): shown only when the open chat is a delegate child */
 #subagentbanner { flex: none; display: flex; align-items: center; gap: .75rem; padding: .45rem 1.5rem; background: var(--surface-2); border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--fs-secondary); }
@@ -405,10 +408,12 @@ body.focus-mode #main { --col: 64rem; }
 /* kind gutter (WA-1): icon in a 36px left gutter, content to its right; colour from --kind. */
 .entry > .kind-you, .entry > .kind-spoken, .entry > .kind-steer, .entry > .kind-answer, .entry > .kind-note, .entry > .kind-thinking, .entry > .kind-subagent, .entry > .assistant.kind-error { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; align-items: start; }
 .entry > .other { display: flex; }
+/* .other rows are hairline dividers (System event fallback): the gutter icon would sit on the line, so it is hidden. */
 .entry > .other .kind-icon { display: none; }
 /* A delivered background report keeps cls "user" (turn grouping) but must not render as a user bubble: full-width row in the gutter, like its foreground siblings. */
 .entry > .user.kind-subagent .kind-body { background: transparent; }
 .entry > .assistant.kind-note .md { display: inline; }
+.kind-note .md p { display: inline; }
 .kind-icon { position: static; grid-column: 1; width: 36px; display: flex; justify-content: center; color: var(--kind, var(--muted)); pointer-events: none; }
 .kind-icon svg { width: 18px; height: 18px; }
 .kind-body { grid-column: 2; min-width: 0; }
@@ -430,6 +435,7 @@ details.event-pill.kind-fold > summary { color: var(--k-fold); }
 .fold-summary { margin-left: auto; }
 .fold-summary > summary { cursor: pointer; font-size: var(--fs-xs); color: var(--kind, var(--k-fold)); }
 .fold-summary[open] { flex-basis: 100%; }
+.fold-summary[open] > summary { text-align: right; }
 .fold-detail { white-space: pre-wrap; margin: .45rem 0 0; font-size: var(--fs-sm); color: var(--text); }
 .pill-fail { border-color: var(--err); }
 .pill .kind-icon, .event-pill .kind-icon { position: static; width: auto; display: inline-flex; vertical-align: middle; margin-right: .35rem; }

@@ -36,7 +36,7 @@ export function foldBandText(entry) {
 	if (range) metaParts.push(range);
 	if (count !== null) metaParts.push(count === 1 ? "1 entry" : `${grouped(count)} entries`);
 	if (tokens !== null) {
-		if (tokens >= 1e6) {
+		if (tokens >= 999500) {
 			const m = (tokens / 1e6).toFixed(1).replace(/\.0$/, "");
 			metaParts.push(`~${m}M tokens folded`);
 		} else if (tokens >= 1000) metaParts.push(`~${Math.round(tokens / 1000)}k tokens folded`);

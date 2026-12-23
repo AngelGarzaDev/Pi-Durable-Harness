@@ -1329,7 +1329,7 @@ function render(entries, conversationId, versions) {
 		const box = blockCache.get(entryKey, useVersions ? blockSignature({ id: e.id ?? null, ver, kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key) }) : blockSignature({ kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key), contentItems }), () => {
 			// One box per entry, so the branch button can sit under the whole entry and show on hover.
 			const box = document.createElement("div");
-			box.className = "entry" + (e.kind === "pi.user" ? " entry-user" : "") + (list.at(-1).key ? " entry-tools" : "");
+			box.className = "entry" + (e.kind === "pi.user" ? " entry-user" : "") + (list.at(-1).key ? " entry-tools" : "") + (contentItems.length === 1 && contentItems[0].cls === "pill" && contentItems[0].kind !== "fold" ? " entry-pill" : "");
 			const copyButtons = [];
 			for (const it of contentItems) {
 				if (it.cls === "pill") {
