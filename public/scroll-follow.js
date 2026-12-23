@@ -12,11 +12,15 @@ export function isAtBottom({ scrollTop, clientHeight, scrollHeight }) {
 	return scrollHeight - scrollTop - clientHeight <= FOLLOW_SLACK;
 }
 
-// The follow flag after a scroll. Reaching the bottom resumes following. A scrollTop that is smaller than the last one
-// seen is the person scrolling up, so following stops. Content growing does not move scrollTop, so it never counts.
+// The follow flag after a scroll. A scrollTop smaller than the last one seen is the person scrolling up, so
+// following stops — checked BEFORE the bottom slack: the first pixels of retreat from the bottom are still
+// upward intent, and letting the slack win meant a reader could never register the retreat while live renders
+// kept re-pinning the transcript to the bottom (SCROLL-UP-FIX, owner bug 2026-12-23). Reaching the bottom
+// (scrolling down into the slack) resumes following. Content growing does not move scrollTop, so it never
+// counts as scrolling up.
 export function followAfterScroll(follow, { lastTop, scrollTop, clientHeight, scrollHeight }) {
-	if (isAtBottom({ scrollTop, clientHeight, scrollHeight })) return true;
 	if (scrollTop < lastTop) return false;
+	if (isAtBottom({ scrollTop, clientHeight, scrollHeight })) return true;
 	return follow;
 }
 

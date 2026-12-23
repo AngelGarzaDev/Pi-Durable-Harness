@@ -388,10 +388,12 @@ body.focus-mode #main { --col: 64rem; }
 /* update bar: the rule above keeps its colours; here it only gets room now that #main has no padding */
 #main > #updatebar { margin: .6rem 1rem 0; border-radius: var(--radius-sm); }
 
-/* transcript: scrolls across the whole main column, content stays in the centred column */
-#transcript { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 1.25rem 1.5rem 1rem; display: flex; flex-direction: row; flex-wrap: wrap; scroll-behavior: smooth; }
+/* transcript: scrolls across the whole main column, content stays in the centred column. Column flex:
+   vertical overflow rides the main axis (robust in every engine). The row/wrap axis from 7e29fc2 (cross-axis
+   overflow, fragile in WebKit) is reverted — pills centre via align-self on .entry-pill (SCROLL-UP-FIX). */
+#transcript { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 1.25rem 1.5rem 1rem; display: flex; flex-direction: column; scroll-behavior: smooth; }
 #transcript > * { width: 100%; max-width: var(--col); margin-left: auto; margin-right: auto; flex: none; }
-#transcript > .entry-pill { width: auto; max-width: none; flex: 0 1 auto; }
+#transcript > .entry-pill { width: auto; max-width: none; flex: 0 1 auto; align-self: center; }
 #transcript:empty::before { content: "What are we working on?"; margin: auto; color: var(--muted); font-size: var(--fs-hero); font-weight: 500; letter-spacing: -.01em; }
 /* child-chat banner (Card 4E): shown only when the open chat is a delegate child */
 #subagentbanner { flex: none; display: flex; align-items: center; gap: .75rem; padding: .45rem 1.5rem; background: var(--surface-2); border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--fs-secondary); }
@@ -768,9 +770,11 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
    wrapper there too so no empty entry gap remains. Gutter padding comes from .entry > .kind-*. */
 .entry.live-entry { margin-top: .6rem; }
 #transcript.show-conversation .live-entry, #transcript.show-problems .live-entry { display: none; }
-#jumbrail { position: fixed; right: .35rem; top: 50%; transform: translateY(-50%); width: 1.1rem; height: 55%; }
+/* SCROLL-UP-FIX: the rail strip sits over the transcript's right (scrollbar) edge — wheel/touch there must
+   pass through to the transcript; only the ticks themselves take clicks. */
+#jumbrail { position: fixed; right: .35rem; top: 50%; transform: translateY(-50%); width: 1.1rem; height: 55%; pointer-events: none; }
 .jump-here { position: absolute; left: 0; width: 100%; border-top: 2px solid var(--text); opacity: .55; pointer-events: none; }
-.jump-tick { position: absolute; left: 20%; width: 60%; height: 1.5rem; padding: 0; border: 0; border-top: 2px solid var(--muted); background: transparent; }
+.jump-tick { position: absolute; left: 20%; width: 60%; height: 1.5rem; padding: 0; border: 0; border-top: 2px solid var(--muted); background: transparent; pointer-events: auto; }
 .jump-tick.tick-turn { border-top-color: var(--k-you); }
 .jump-tick.tick-fold { border-top-color: var(--k-fold); }
 .jump-tick.tick-error { border-top-color: var(--k-error); }
