@@ -26,6 +26,8 @@ const featureTokens = [
 	"backgroundWaitingCount",
 	"escapeExitsFocus",
 	"body.focus-mode",
+	"focus-mode",
+	"focus mode",
 	".focus-dot",
 	"focusMode",
 	"savedFocusMode"
@@ -52,6 +54,8 @@ test("FOCUS-REMOVE: unrelated keyboard-focus behaviour stays", () => {
 	assert.ok(appCss.includes(":focus-visible"), "focus-visible styling is accessibility, not the feature");
 	assert.match(appCss, /--focus:/, "--focus token stays");
 	assert.ok(indexHtml.includes('id="chatpanelbtn"'), "chat panel button stays in the header");
-	assert.ok(appJs.includes("closeChatPanel(true)"), "Esc still closes the chat panel");
-	assert.ok(appJs.includes("closeChatsDrawer(true)"), "Esc still closes the chats drawer");
+	const kd = appJs.slice(appJs.indexOf('document.addEventListener("keydown"'));
+	assert.ok(kd.includes("closeChatPanel(true)"), "Esc still closes the chat panel (keydown handler)");
+	assert.ok(kd.includes("closeChatsDrawer(true)"), "Esc still closes the chats drawer (keydown handler)");
+	assert.ok(appJs.includes("data-focus-key"), "chat-list roving focus (data-focus-key) stays");
 });

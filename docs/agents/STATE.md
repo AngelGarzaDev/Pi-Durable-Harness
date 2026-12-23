@@ -31,7 +31,7 @@
 
 - Doing: owner request "Now let's remove the focus functionality." — remove the whole Focus mode feature browser-only per docs/agents/cards/FOCUS-REMOVE.md (PLAN [~] FOCUS-REMOVE): delete public/views/focus-view.js, #focusbtn/#focusexit+#focusdot, body.focus-mode CSS, Ctrl+. toggle, Esc-exit, saved-preference restore; stale pdw-focus-mode key inert (no deletion write); ordinary focus APIs (:focus-visible, .focus(), data-focus-key) stay. Card written; PLAN/NOTES updated in this docs commit.
 - Next step: implement the card (code edits + deletions, new tests/focus-remove.test.ts absence pins, same-strength test flips), then targeted suites + full npm test, independent reviewer, PR with pinned CI green.
-- In flight: no delegates running (lead implements; independent reviewer delegate before merge, recorded first in NOTES).
+- In flight: none — independent reviewer APPROVE-WITH-NOTES recorded first in NOTES; both LOWs fixed (app.css:320/chat-panel stale prose, focus-remove tokens/keydown-scope pins) and re-gated (targeted 71/71, full 2366=2308/22/36 baseline-exact). Next: PR with pinned CI green.
 - How to run/test: targeted `node --import tsx --test tests/<file>.test.ts` (focus-remove, sidebar-ui, css-tokens, phone-ui, chat-panel, css-parts, main-area); full `npm test` vs the 22 known container-baseline fails; typecheck CI-authoritative (local tsgo unavailable).
 - Known failures: none new yet (22 container-baseline fails only).
 - Needs the user: owner redeploys prod from main by hand after merge (merges never deploy), then a visual check — header without the Focus button, Ctrl+. has no focus effect, Esc still closes panel/drawer. Production 8787/8790 untouched.
