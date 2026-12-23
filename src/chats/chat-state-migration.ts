@@ -83,15 +83,15 @@ function readRawJson(path: string): unknown {
 }
 
 // The settings.json sections: the owning classes' all() reads the section as-is when it
-// is a plain object and {} otherwise (missing or non-object section). Two classes clean
-// their entries in all(): ExplicitStopSettings and CodemodeNarrowedSettings keep only
-// value === true. The other six keep entries verbatim — their getters validate per
+// is a plain object and {} otherwise (missing or non-object section). One class cleans
+// its entries in all(): ExplicitStopSettings keeps only value === true. The other six
+// keep entries verbatim — their getters validate per
 // entry at read time, so migrating the raw entry preserves legacy behaviour exactly.
 function settingsEntries(kind: ChatStateKind, settings: Record<string, unknown>): Map<string, unknown> {
 	const raw = settings[kind];
 	if (!isRecord(raw)) return new Map<string, unknown>();
 	const entries = Object.entries(raw);
-	if (kind === "explicitStops" || kind === "codemodeNarrowed") {
+	if (kind === "explicitStops") {
 		return new Map<string, unknown>(entries.filter(([, value]) => value === true));
 	}
 	return new Map<string, unknown>(entries);
@@ -127,14 +127,13 @@ export function cleanedForKind(kind: ChatStateKind, dataDir: string, settings: R
 			}
 			return { entries, dropped: droppedCount(raw, entries.size) };
 		}
-		// The other 7 kinds that live as section objects inside settings.json (readSettingsFile).
+		// The other 6 kinds that live as section objects inside settings.json (readSettingsFile).
 		case "chatModels":
 		case "thinking":
 		case "keepGoing":
 		case "billionContext":
 		case "delegates":
-		case "explicitStops":
-		case "codemodeNarrowed": {
+		case "explicitStops": {
 			const entries = settingsEntries(kind, settings);
 			return { entries, dropped: droppedCount(settings[kind], entries.size) };
 		}

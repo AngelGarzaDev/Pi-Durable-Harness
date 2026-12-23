@@ -13,11 +13,10 @@ import { KeepGoingSettings } from "../src/agent/keep-going-hook.ts";
 import { BillionContextSettings } from "../src/extensions/billion-context/settings.ts";
 import { DelegateSettings } from "../src/extensions/delegate/settings.ts";
 import { ExplicitStopSettings } from "../src/chats/explicit-stop.ts";
-import { CodemodeNarrowedSettings } from "../src/chats/codemode-narrowed.ts";
 import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chats/chat-state-shared.ts";
 
 function makeStore(dir: string) {
-	// One shared backend instance passed explicitly to all 8 classes AND the store (9th arg).
+	// One shared backend instance passed explicitly to all 7 classes AND the store (8th arg).
 	const backend = sharedChatStateBackend(dir);
 	const chatModels = new ChatModelSettings(dir, backend);
 	const thinking = new ThinkingSettings(dir, backend);
@@ -26,9 +25,8 @@ function makeStore(dir: string) {
 	const billionContext = new BillionContextSettings(dir, backend);
 	const delegates = new DelegateSettings(dir, backend);
 	const explicitStops = new ExplicitStopSettings(dir, backend);
-	const codemodeNarrowed = new CodemodeNarrowedSettings(dir, backend);
-	const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, codemodeNarrowed, backend);
-	return { chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, codemodeNarrowed, backend, chatState };
+	const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, backend);
+	return { chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, backend, chatState };
 }
 
 function seed(s: ReturnType<typeof makeStore>, ids: number[]): void {
@@ -37,7 +35,6 @@ function seed(s: ReturnType<typeof makeStore>, ids: number[]): void {
 		s.thinking.update(id, "high");
 		s.reviews.update(id, { on: true });
 		s.explicitStops.set(String(id));
-		s.codemodeNarrowed.set(String(id));
 	}
 }
 
@@ -51,15 +48,14 @@ test("facade fields are exactly the injected instances", () => {
 	assert.equal(s.chatState.billionContext, s.billionContext);
 	assert.equal(s.chatState.delegates, s.delegates);
 	assert.equal(s.chatState.explicitStops, s.explicitStops);
-	assert.equal(s.chatState.codemodeNarrowed, s.codemodeNarrowed);
 });
 
 test("B5b flip: forget widens to backend.deleteChat - seeded rows for 1 gone from every kind except hiddenChats, 2 retained", () => {
 	const dir = mkdtempSync(join(tmpdir(), "chat-state-"));
 	const s = makeStore(dir);
 	try {
-		// Seed chats "1" and "2" across all 16 kinds: class APIs where natural, backend.put for the rest.
-		seed(s, [1, 2]); // chatModels, thinking, reviews, explicitStops, codemodeNarrowed
+		// Seed chats "1" and "2" across all 15 kinds: class APIs where natural, backend.put for the rest.
+		seed(s, [1, 2]); // chatModels, thinking, reviews, explicitStops
 		for (const id of [1, 2]) {
 			s.keepGoing.update(id, { on: true });
 			s.billionContext.update(id, true);
@@ -84,7 +80,7 @@ test("B5b flip: forget widens to backend.deleteChat - seeded rows for 1 gone fro
 		s.chatState.forget(new Set(["1"]));
 		// B5b flip: chatModels/thinking/reviews (and every other direct kind) were retained under
 		// soft-hide before B5b; the widened forget now drops "1" from every kind except hiddenChats.
-		const directKinds = ["chatModels", "thinking", "reviews", "keepGoing", "billionContext", "delegates", "delegateBudgets", "explicitStops", "codemodeNarrowed", "titles", "chatInstructions", "chatActivity", "chatFolders", "subagentParents"] as const;
+		const directKinds = ["chatModels", "thinking", "reviews", "keepGoing", "billionContext", "delegates", "delegateBudgets", "explicitStops", "titles", "chatInstructions", "chatActivity", "chatFolders", "subagentParents"] as const;
 		for (const kind of directKinds) {
 			assert.equal(s.backend.loadKind(kind).has("1"), false, "B5b flip: " + kind + " forgets 1");
 			assert.equal(s.backend.loadKind(kind).has("2"), true, kind + " retains 2");
@@ -113,7 +109,6 @@ test("forget with an empty set is a no-op", () => {
 	seed(s, [1]);
 	s.chatState.forget(new Set());
 	assert.equal(s.explicitStops.isStopped("1"), true);
-	assert.equal(s.codemodeNarrowed.isNarrowed("1"), true);
 });
 
 test("forget tolerates ids that are not present", () => {
@@ -122,5 +117,4 @@ test("forget tolerates ids that are not present", () => {
 	seed(s, [1]);
 	assert.doesNotThrow(() => s.chatState.forget(new Set(["999"])));
 	assert.equal(s.explicitStops.isStopped("1"), true, "an unlisted chat keeps its marker");
-	assert.equal(s.codemodeNarrowed.isNarrowed("1"), true);
 });

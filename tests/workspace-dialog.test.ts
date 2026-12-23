@@ -38,7 +38,7 @@ test("the folder settings are grouped into the labeled sections in order (Files 
 test("every control app.js uses for the Folders panel exists exactly once", () => {
 	const ids = [
 		"wsfoldernav", "wsfolderbody", "wsfolderempty", "wstitle", "wscfgform", "wsmodel", "wsmodelprovider", "wsthinking", // wsfolderselect removed by Card 4C (per-folder nav buttons in #wsfoldernav)
-		"wslimit", "wsmaxturns", "wsmcp", "wscfgmsg", "wsvoice", "wsscope", "wsinternet", "wspushallow", "wscodemode",
+		"wslimit", "wsmaxturns", "wsmcp", "wscfgmsg", "wsvoice", "wsscope", "wsinternet", "wspushallow",
 		"wsagentsform", "wsagents", "wsagentscount", "wsagentsmsg", "wsrename", "wsrenamemsg", "wsrenamehint", "wsnewname", "wsdelete", "wsdeletemsg", "wsdeletehint", "wsfooter", "wssaveall", "wsclose",
 	];
 	for (const id of ids) {
@@ -52,7 +52,7 @@ test("each control sits in its own section", () => {
 	const model = slice("Model and limits", "Tools and access");
 	for (const id of ["wsmodel", "wsthinking", "wslimit", "wsmaxturns"]) assert.match(model, new RegExp(`id="${id}"`), `#${id} in Model and limits`);
 	const access = slice("Tools and access", "Rules — AGENTS.md");
-	for (const id of ["wsmcp", "wsvoice", "wsscope", "wsinternet", "wspushallow", "wscodemode"]) assert.match(access, new RegExp(`id="${id}"`), `#${id} in Tools and access`);
+	for (const id of ["wsmcp", "wsvoice", "wsscope", "wsinternet", "wspushallow"]) assert.match(access, new RegExp(`id="${id}"`), `#${id} in Tools and access`);
 	const rules = slice("Rules — AGENTS.md", "Rename this folder");
 	assert.match(rules, /id="wsagents"/);
 	// Card 4A deliberate flip (was: count at the bottom of the Rules box): #wsagentscount moved
@@ -71,16 +71,10 @@ test("pushes without asking: the checkbox loads from and saves to the folder con
 	assert.match(panel, /Pushes without asking: every chat in this folder may push non-main branches without asking/);
 });
 
-test("codemode: the checkbox loads from and saves to the folder config, beside pushes without asking", () => {
-	assert.equal([...html.matchAll(/id="wscodemode"/g)].length, 1, 'id="wscodemode" appears exactly once');
-	assert.ok(panel.indexOf('id="wspushallow"') < panel.indexOf('id="wscodemode"'), "#wscodemode sits immediately beside #wspushallow in Tools and access");
-	assert.doesNotMatch(panel.slice(panel.indexOf('id="wspushallow"'), panel.indexOf('id="wscodemode"')), /id="(?!wspushallow")/, "no other control sits between #wspushallow and #wscodemode");
-		// PR7-3 flip: declaration moved app.js -> state.js.
-	assert.match(stateJs, /wsCodemode\s*=\s*\/\*\* @type \{HTMLInputElement \| null\} \*\/ \(document\.getElementById\("wscodemode"\)\)/);
-	assert.match(js, /wsCodemode\.checked = msg\.codemode === true/);
-	assert.match(js, /codemode: wsCodemode\.checked/);
-	assert.match(panel, /Codemode: chats in this folder are offered only the codemode funnel/);
-	assert.match(panel, /On \(default\)/);
+test("codemode: no setting remains (codemode is the only offering mode)", () => {
+	assert.doesNotMatch(html, /id="wscodemode"/, "the codemode checkbox is gone from the Folders panel");
+	assert.doesNotMatch(js, /wsCodemode/, "app.js no longer reads or saves a codemode folder setting");
+	assert.doesNotMatch(stateJs, /wsCodemode/, "state.js no longer exports a codemode control");
 });
 
 test("codemode transcript: a codemode result renders its details.calls nested lines", () => {

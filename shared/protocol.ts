@@ -189,7 +189,7 @@ export type ServerMessage =
 	| { type: "chats"; chats: unknown; granted: string[]; pinned: string[]; mainId: number; attention: unknown }
 	| { type: "chats-working"; working: Record<string, string>; attention: unknown; failed: Record<string, string> }
 	| { type: "schedules"; schedules: unknown }
-	| { type: "workspace"; folder: string; chats: number; config: unknown; effective: { provider: string; modelId: string; contextLimit: number; maxTurns: number }; warning: string | null; voiceTools: boolean; codemode: boolean; scope: string; internet: boolean; mcp: unknown }
+	| { type: "workspace"; folder: string; chats: number; config: unknown; effective: { provider: string; modelId: string; contextLimit: number; maxTurns: number }; warning: string | null; voiceTools: boolean; scope: string; internet: boolean; mcp: unknown }
 	| { type: "workspace-agents"; folder: string; found: boolean; text: string }
 	| { type: "chat-instructions"; conversationId: number; instructions: string }
 	| { type: "api-keys"; keys: { id: string; label: string; createdAt: string }[] }

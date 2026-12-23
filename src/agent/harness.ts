@@ -275,17 +275,18 @@ export async function applySettings(
 	conversation: Conversation,
 	models: ReturnType<typeof createModels>,
 	s: ChatSettings,
-	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; delegates?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number>; browser?: boolean; rea?: boolean; android?: boolean; codemode?: boolean; codemodeFunnel?: ToolRegistration[]; billionContextFunnel?: ToolRegistration[]; codemodeWasNarrowed?: boolean; onCodemodeNarrowed?: () => void; onCodemodeRestored?: () => void } = {},
+	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; delegates?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number>; browser?: boolean; rea?: boolean; android?: boolean; codemodeFunnel?: ToolRegistration[]; billionContextFunnel?: ToolRegistration[] } = {},
 ) {
 	const provider = providerOf(s);
 	const info = modelInfo(models, s.modelId, provider);
 	if (!info) throw new Error(`Unknown model ${s.modelId}`);
 	options.contextLimits?.set(Number(conversation.id), s.contextLimit);
 	const off = options.disabledMcp ?? [];
-	// Codemode effective-on: the folder switch is on, this is not a noTools (voice) chat, and a funnel
-	// was supplied. A true switch with an empty/missing funnel treats as off (never throws).
+	// Codemode is the only offering mode (owner 2026-12-23): every chat with a funnel is narrowed to
+	// it, except noTools (voice) chats. An empty/missing funnel treats as off (never throws) — the
+	// production harness always supplies the funnel; the guard is the test-only native-offering fallback.
 	const codemodeFunnel = options.codemodeFunnel ?? [];
-	const codemodeOn = options.codemode === true && !options.noTools && codemodeFunnel.length > 0;
+	const codemodeOn = !options.noTools && codemodeFunnel.length > 0;
 	// Folding tools join the funnel directly when folding is on (CODEMODE-FOLD): a codemode-on chat otherwise
 	// offers only the production funnel, and the standing nudge instructs direct compress calls. When folding
 	// is off they stay out (and the BC off-stub removes them from the enabled selection anyway).
@@ -302,7 +303,7 @@ export async function applySettings(
 		delegateBudgetOffStub(),
 		// The browser tool only exists in chats whose folder switches it on (with Orchestrator); elsewhere it is removed.
 		...(options.browser === true ? [] : [browserStub()]),
-		// Codemode only exists in effectively-on chats; whenever it is off (including noTools) it is removed.
+		// Codemode only exists in codemode-on chats; voice (noTools) chats are offered no codemode tool.
 		...(codemodeOn ? [] : [codemodeStub()]),
 	];
 	// Effective thinking: the per-chat override when given, else the resolved (workspace/global) setting, clamped to
@@ -319,14 +320,10 @@ export async function applySettings(
 		maxTurns: s.maxTurns,
 		extensions: remove.length === 0 ? null : { remove },
 		...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-		// modelTools narrowing is guarded (Phase 2 spike): on sends the funnel array; off sends null ONLY
-		// when this conversation was previously narrowed, otherwise the field is omitted so tools loaded
-		// by tool_search (object/array add) are not cleared.
-		...(codemodeOn ? { modelTools: effectiveFunnel } : options.codemodeWasNarrowed ? { modelTools: null } : {}),
+		// modelTools narrowing: codemode-on chats send the funnel array. Off (voice, or the empty-funnel
+		// fallback) omits the field so tools loaded by tool_search (object/array add) are not cleared.
+		...(codemodeOn ? { modelTools: effectiveFunnel } : {}),
 	}, context);
-	// The narrowed marker moves only after configure() has succeeded.
-	if (codemodeOn) options.onCodemodeNarrowed?.();
-	else if (options.codemodeWasNarrowed) options.onCodemodeRestored?.();
 }
 
 // The MCP extension for a server, by name. Removing it from a conversation switches the server off there.

@@ -75,7 +75,6 @@ function writeFullFixture(dir: string): Record<ChatStateKind, Map<string, unknow
 		billionContext: { "1": { on: false } },
 		delegates: { "2": { on: false } },
 		explicitStops: { "1": true, "3": true },
-		codemodeNarrowed: { "2": true },
 	});
 	// loadTitles returns a plain-object chats.json as-is.
 	writeJson(dir, "chats.json", { "1": "First", "2": "Second" });
@@ -134,7 +133,6 @@ function writeFullFixture(dir: string): Record<ChatStateKind, Map<string, unknow
 			["1", true],
 			["3", true],
 		]),
-		codemodeNarrowed: new Map<string, unknown>([["2", true]]),
 		titles: new Map<string, unknown>([
 			["1", "First"],
 			["2", "Second"],
@@ -256,6 +254,7 @@ test("garbage: non-object section, garbage entries, and malformed JSON migrate a
 		thinking: { "1": { level: "high" } },
 		// ExplicitStopSettings.all() keeps only value === true entries.
 		explicitStops: { "1": true, "2": "yes", "3": 1, "4": false },
+		// Stray section from the deleted codemode-narrowed kind: ignored entirely (the other kinds still migrate below).
 		codemodeNarrowed: { "1": true, "2": "no" },
 	});
 	writeFileSync(join(dir, "hidden-chats.json"), "{oops");
@@ -270,18 +269,16 @@ test("garbage: non-object section, garbage entries, and malformed JSON migrate a
 		assert.deepEqual(backend.loadKind("chatModels"), new Map<string, unknown>());
 		assert.equal(summary.migrated.chatModels, 0);
 		assert.equal(summary.dropped.chatModels, 0);
-		// Garbage entries in explicitStops/codemodeNarrowed are dropped and counted.
+		// Garbage entries in explicitStops are dropped and counted.
 		assert.deepEqual(backend.loadKind("explicitStops"), new Map<string, unknown>([["1", true]]));
 		assert.equal(summary.dropped.explicitStops, 3);
-		assert.deepEqual(backend.loadKind("codemodeNarrowed"), new Map<string, unknown>([["1", true]]));
-		assert.equal(summary.dropped.codemodeNarrowed, 1);
 		// Malformed hidden-chats.json migrates as empty (unparseable: dropped not countable, so 0).
 		assert.deepEqual(backend.loadKind("hiddenChats"), new Map<string, unknown>());
 		assert.equal(summary.dropped.hiddenChats, 0);
 		// The valid section in the same settings.json still migrates normally.
 		assert.deepEqual(backend.loadKind("thinking"), new Map<string, unknown>([["1", { level: "high" }]]));
 		// Corrupt kinds still get their meta, so a rerun skips them instead of retrying garbage.
-		for (const kind of ["chatModels", "explicitStops", "codemodeNarrowed", "hiddenChats"] as ChatStateKind[]) {
+		for (const kind of ["chatModels", "explicitStops", "hiddenChats"] as ChatStateKind[]) {
 			assert.equal(backend.getMeta("migrated:" + kind), "1", "meta for " + kind);
 		}
 		// Both present sources were backed up before migration, garbage and all.
