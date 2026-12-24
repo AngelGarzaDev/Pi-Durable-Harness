@@ -2,7 +2,7 @@
 // container calls them; the runner never sees audio. Nothing is written to disk. An empty base for a service
 // means that service is off and its calls throw VoiceError.
 
-import { isTurboTtsModel } from "./audio-settings.js";
+import { isTurboTtsModel, isValidTtsModel } from "./audio-settings.js";
 
 export class VoiceError extends Error {}
 
@@ -25,6 +25,96 @@ export const DEFAULT_TIMEOUT_MS = 360_000;
 export const STT_TIMEOUT_MS = 120_000;
 // Enrolling a voice sample is one small upload, so it gets a short timeout of its own.
 export const VOICE_ENROLL_TIMEOUT_MS = 60_000;
+// Probing a TTS server for its model list is a quick settings-page query, so it gets short timeouts.
+export const TTS_PROBE_TIMEOUT_MS = 3_000;
+export type TtsProbeResult = { models: string[]; reachable: boolean };
+
+/** One probed id made selectable: basename only, weights extension stripped, invalid runs folded to
+ *  '-', trimmed and length-capped, then checked against the saved-model grammar. llama.cpp-style
+ *  servers report ids like a GGUF file path; the friendly token is what the app can save and send. */
+export function sanitizeProbedModelId(raw: unknown): string | undefined {
+	if (typeof raw !== "string") return undefined;
+	let s = raw.trim();
+	s = s.split("/").pop() ?? s;
+	s = s.split(String.fromCharCode(92)).pop() ?? s;
+	const lower = s.toLowerCase();
+	for (const ext of [".gguf", ".bin", ".safetensors", ".pth", ".pt"]) {
+		if (lower.endsWith(ext)) { s = s.slice(0, s.length - ext.length); break; }
+	}
+	s = s.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "").slice(0, 64);
+	return isValidTtsModel(s) ? s : undefined;
+}
+
+async function probeJson(fetchImpl: typeof fetch, url: string, timeoutMs: number): Promise<unknown> {
+	const ctrl = new AbortController();
+	const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+	try {
+		const res = await fetchImpl(url, { signal: ctrl.signal, redirect: "manual" });
+		if (!res.ok) return undefined;
+		const cap = 256 * 1024;
+		let text: string | undefined;
+		const body: any = (res as any).body;
+		if (body && typeof body.getReader === "function") {
+			const reader = body.getReader();
+			const chunks: Uint8Array[] = [];
+			let total = 0;
+			for (;;) {
+				const part = await reader.read();
+				if (part.done) break;
+				if (part.value) {
+					total += part.value.length;
+					if (total > cap) { await reader.cancel?.().catch(() => undefined); return undefined; }
+					chunks.push(part.value);
+				}
+			}
+			const buf = new Uint8Array(total);
+			let off = 0;
+			for (const c of chunks) { buf.set(c, off); off += c.length; }
+			text = new TextDecoder().decode(buf);
+		} else if (typeof (res as any).text === "function") {
+			text = await (res as any).text();
+			if (text !== undefined && text.length > cap) return undefined;
+		} else {
+			return await res.json().catch(() => undefined);
+		}
+		if (text === undefined) return undefined;
+		try { return JSON.parse(text); } catch { return undefined; }
+	} catch {
+		return undefined;
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/** Best-effort model discovery on a TTS base URL: OpenAI-style GET /v1/models first, then the
+ *  llama.cpp-style GET /props. Unreachable or unparseable answers yield reachable=false with no
+ *  models; callers add their current/default fallbacks. */
+export async function probeTtsModels(baseUrl: string, fetchImpl: typeof fetch = fetch, timeoutMs: number = TTS_PROBE_TIMEOUT_MS): Promise<TtsProbeResult> {
+	let base = (baseUrl ?? "").trim();
+	while (base.endsWith("/")) base = base.slice(0, -1);
+	if (!base) return { models: [], reachable: false };
+	const models: string[] = [];
+	const seen = new Set<string>();
+	const add = (raw: unknown): void => { if (models.length >= 128) return; const id = sanitizeProbedModelId(raw); if (id && !seen.has(id)) { seen.add(id); models.push(id); } };
+	const idOf = (e: unknown): unknown => (typeof e === "string" ? e : e && typeof e === "object" ? (e as { id?: unknown }).id : undefined);
+	const list = await probeJson(fetchImpl, base + "/v1/models", timeoutMs);
+	if (list !== undefined) {
+		if (Array.isArray(list)) for (const e of list) add(idOf(e));
+		else if (list && typeof list === "object") {
+			const o = list as { data?: unknown; models?: unknown };
+			if (Array.isArray(o.data)) for (const e of o.data) add(idOf(e));
+			else if (Array.isArray(o.models)) for (const e of o.models) add(idOf(e));
+		}
+		if (models.length > 0) return { models, reachable: true };
+	}
+	const props = await probeJson(fetchImpl, base + "/props", timeoutMs);
+	if (props !== undefined && props && typeof props === "object") {
+		const o = props as Record<string, unknown>;
+		add(o.model_path ?? o.model ?? o.id);
+		return { models, reachable: true };
+	}
+	return { models, reachable: list !== undefined };
+}
 
 // An external (caller) abort gets a distinct AbortError so the voice socket can drop a
 // superseded request silently instead of reporting it as unreachable/timed out (PLAN V0-2).

@@ -210,6 +210,7 @@ services:
       PORT: "8000"
       VOICES_DIR: /voices
       CHATTERBOX_DEVICE: ${CHATTERBOX_DEVICE:-cpu}
+      CHATTERBOX_MODEL_NAME: ${CHATTERBOX_MODEL_NAME:-chatterbox}
     volumes: ["chatterbox-voices:/voices"]
     networks: [tts]
     healthcheck:

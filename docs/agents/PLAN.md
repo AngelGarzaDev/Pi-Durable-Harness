@@ -2,6 +2,13 @@
 
 Finished Nov-Dec 2026 sections and done cards are archived read-only in docs/agents/archive/PLAN-2026-11-and-12.md.
 
+## TTS-MODEL-PROBE — probe available TTS models into a dropdown (owner 2026-12-24) [x] agent_c agent/c-tts-model-probe — MERGED PR #681 (merge bdb2bbd7e2dba05b355bfdb99112e77bf4010baa, pinned 7d30cfb86bbf4d10c56cc6de87de5251ac348c02, CI test+compose-config success; claim released 51e62e6f400364cd620ec395e4eb1af43c0575a0 on origin/agent/shared-claims)
+
+**TTS-MODEL-PROBE.** Depends: nothing (builds on TTS-VOICE-CLONE merged PR #662). Owner request: in Settings, the Text-to-speech model field should probe the configured TTS server for available models and list them as a dropdown menu.
+Card 1 — probe: probeTtsModels in src/integrations/voice.ts (GET /v1/models then /props on the saved TTS base URL, 3s timeouts, ids sanitized to valid saved-model tokens); session-authed GET /tts-models in src/server.ts returning probed models plus current/default fallbacks and a reachable flag.
+Card 2 — UI + sidecar: Voice panel select #ttspick populated from /tts-models (free-text custom entry preserved in #ttsmodel), #ttsmodelhint unreachable notice (public/index.html, public/state.js, public/app.js); sidecar GET /v1/models (CHATTERBOX_MODEL_NAME, default chatterbox) + compose env (services/chatterbox/app.py, compose.yaml).
+Acceptance: tests/tts-probe.test.ts (probe parsing/fallback/sanitize, sidecar + UI pins) plus targeted voice/settings-gui/sidecar/audio-url suites green; full suite at the 22-fail container baseline; independent reviewer review (new probe endpoint); CI green on the pinned head.
+
 ## TTS-VOICE-CLONE — original-Chatterbox TTS with voice-sample cloning (owner 2026-12-24) [x] agent_c agent/c-tts-voice-clone — MERGED PR #662 (merge 163f82d5e522b230dd47ac9425ec7b00b64cbea0, pinned 0a4b16d04ba4dd1a695ce2d8d3d9f11d5b3ead4c, CI green test+compose-config; claim released 01e5770c81017790e6bcb7f5accb74ab572ef9cf on origin/agent/shared-claims)
 
 **TTS-VOICE-CLONE.** Depends: nothing. Owner request verbatim: "Now, I would like TTS to be compatible with the original chatterbox, with the ability to provide a voice sample for cloning."

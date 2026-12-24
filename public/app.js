@@ -70,7 +70,7 @@ import {
 	wsNewName, wsFooter, wsDiscard, thinkingSelect, instrText, instrMsg,
 	schedText, schedKind, schedMsg, schedList, localTz, gitRemoteForm,
 	gitRemoteInput, gitRemoteMsg, githubReposList, githubPairForm, githubPairRepo, githubPairSecret,
-	githubPairMsg, githubTestRepo, githubTestToken, githubTestBtn, ttsUrlInput, sttUrlInput, ttsEmotionSelect, audioUrlMsg, ttsModelInput, ttsSampleFile, ttsSampleUploadBtn, ttsSampleDeleteBtn, ttsSampleMsg, ttsSampleStatus,
+	githubPairMsg, githubTestRepo, githubTestToken, githubTestBtn, ttsUrlInput, sttUrlInput, ttsEmotionSelect, audioUrlMsg, ttsModelInput, ttsModelPick, ttsModelHint, ttsSampleFile, ttsSampleUploadBtn, ttsSampleDeleteBtn, ttsSampleMsg, ttsSampleStatus,
 	keySource, keyInput, keyMsg, keyClear, customProvId, customProvName, customProvBaseUrl, customProvModels,
 	customProvContext, customProvMaxTokens, customProvKey, customProvMsg, customProvList, secretsList, secretsForm,
 	portalMsg, portalStatusLine, portalHosts, portalAdd, portalTestOut, secretsMsg,
@@ -3861,6 +3861,28 @@ function renderTtsSampleStatus(meta) {
 	else ttsSampleStatus.textContent = "Voice sample: " + meta.fileName + " (" + meta.ext + ", " + meta.bytes + " bytes) - " + (meta.enrolled ? "enrolled on the TTS server." : "saved, not enrolled yet (save the Voice server settings to enrol it).");
 	if (ttsSampleDeleteBtn) (/** @type {HTMLButtonElement} */ (ttsSampleDeleteBtn)).disabled = !meta;
 }
+let ttsProbeSeq = 0;
+async function probeTtsModelList() {
+	if (!ttsModelPick) return;
+	const seq = ++ttsProbeSeq;
+	try {
+		const res = await fetch("/tts-models");
+		if (!res.ok) { if (seq === ttsProbeSeq && ttsModelHint) ttsModelHint.textContent = "Could not reach the TTS server; showing saved/default models."; return; }
+		const data = await res.json();
+		if (seq !== ttsProbeSeq) return;
+		const models = Array.isArray(data?.models) ? data.models.filter((m) => typeof m === "string" && m) : [];
+		const current = ttsModelInput ? ttsModelInput.value : "";
+		if (current && !models.includes(current)) models.unshift(current);
+		ttsModelPick.replaceChildren();
+		for (const id of models) { const opt = document.createElement("option"); opt.value = id; opt.textContent = id; ttsModelPick.append(opt); }
+		const custom = document.createElement("option"); custom.value = ""; custom.textContent = "Custom…"; ttsModelPick.append(custom);
+		ttsModelPick.value = models.includes(current) ? current : "";
+		if (ttsModelHint) ttsModelHint.textContent = data?.reachable ? "" : (typeof data?.notice === "string" && data.notice ? data.notice : "Could not reach the TTS server; showing saved/default models.");
+	} catch {
+		if (seq === ttsProbeSeq && ttsModelHint) ttsModelHint.textContent = "Could not reach the TTS server; showing saved/default models.";
+	}
+}
+if (ttsModelPick) ttsModelPick.onchange = () => { if (ttsModelPick.value && ttsModelInput) ttsModelInput.value = ttsModelPick.value; };
 function showSettings(msg) {
 	const previousTtsEmotion = appState.current?.ttsEmotion;
 	const previousTtsModel = appState.current?.ttsModel;
@@ -3886,6 +3908,7 @@ function showSettings(msg) {
 	if (msg.sttUrl !== undefined && document.activeElement !== sttUrlInput) sttUrlInput.value = msg.sttUrl;
 	if (msg.ttsEmotion !== undefined && ttsEmotionSelect && document.activeElement !== ttsEmotionSelect) ttsEmotionSelect.value = msg.ttsEmotion;
 	if (msg.ttsModel !== undefined && ttsModelInput && document.activeElement !== ttsModelInput) ttsModelInput.value = msg.ttsModel;
+	if (msg.ttsModel !== undefined) void probeTtsModelList();
 	if (msg.ttsVoiceSample !== undefined || msg.hasTtsVoiceSample !== undefined) renderTtsSampleStatus(msg.ttsVoiceSample ?? null);
 	fillModelSelect(modelSelect, msg.models);
 	renderCustomProviders(msg.customProviders ?? []);
