@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { readJsonObjectFile, writeJsonAtomic } from "../lib/json-file.js";
+import { parseAllowCidrs } from "../../shared/egress-allow.js";
 
 // Providers the chat can run on. Provider ids match pi-ai's provider ids.
 export const PROVIDER_IDS = ["anthropic", "openai", "meta"] as const;
@@ -58,6 +59,10 @@ export type ChatSettings = {
 	// Most subagents (delegate children) running at once across all chats. Optional so settings saved
 	// before the cap existed still load (then DEFAULT_MAX_SUBAGENTS applies — see maxSubagentsOf).
 	maxSubagents?: number;
+	// LAN CIDR ranges (comma-separated ip/prefix) the egress filter allows beside public addresses,
+	// saved from the General settings GUI field. Optional: absent = never saved (the egress env
+	// default applies); "" = saved empty (public only). See shared/egress-allow.ts.
+	lanAllowCidrs?: string;
 };
 
 export type ModelInfo = { id: string; name: string; contextWindow: number; provider?: string; thinkingLevels?: string[] };
@@ -115,6 +120,13 @@ export function checkSettings(s: ChatSettings, info: ModelInfo): string | undefi
 	if (!Number.isInteger(s.maxTurns) || s.maxTurns < 1 || s.maxTurns > MAX_TURNS_CAP) return `Max tool rounds must be a whole number from 1 to ${MAX_TURNS_CAP}.`;
 	if (s.contextLimit > maxContextLimit(info)) return `Context limit must be at most ${maxContextLimit(info).toLocaleString("en-US")} tokens for ${info.name}.`;
 	if (s.maxSubagents !== undefined && (!Number.isInteger(s.maxSubagents) || s.maxSubagents < 1 || s.maxSubagents > MAX_SUBAGENTS_CAP)) return `Max subagents must be a whole number from 1 to ${MAX_SUBAGENTS_CAP}.`;
+	if (s.lanAllowCidrs !== undefined) {
+		try {
+			parseAllowCidrs(s.lanAllowCidrs);
+		} catch (error) {
+			return "LAN ranges: " + (error instanceof Error ? error.message : String(error));
+		}
+	}
 	return undefined;
 }
 
@@ -142,7 +154,7 @@ export function writeSettingsFile(dataDir: string, data: Record<string, unknown>
 export function loadSettings(dataDir: string): ChatSettings | undefined {
 	const raw = readSettingsFile(dataDir) as Partial<ChatSettings>;
 	if (typeof raw.modelId === "string" && typeof raw.contextLimit === "number") {
-		return { ...((isProviderId(raw.provider) || isRegisteredCustomProviderId(raw.provider)) ? { provider: raw.provider } : {}), ...(isThinkingLevel(raw.thinkingLevel) ? { thinkingLevel: raw.thinkingLevel } : {}), modelId: raw.modelId, contextLimit: raw.contextLimit, maxTurns: typeof raw.maxTurns === "number" ? raw.maxTurns : DEFAULT_MAX_TURNS, ...(typeof raw.maxSubagents === "number" && Number.isInteger(raw.maxSubagents) && raw.maxSubagents >= 1 && raw.maxSubagents <= MAX_SUBAGENTS_CAP ? { maxSubagents: raw.maxSubagents } : {}) };
+		return { ...((isProviderId(raw.provider) || isRegisteredCustomProviderId(raw.provider)) ? { provider: raw.provider } : {}), ...(isThinkingLevel(raw.thinkingLevel) ? { thinkingLevel: raw.thinkingLevel } : {}), modelId: raw.modelId, contextLimit: raw.contextLimit, maxTurns: typeof raw.maxTurns === "number" ? raw.maxTurns : DEFAULT_MAX_TURNS, ...(typeof raw.maxSubagents === "number" && Number.isInteger(raw.maxSubagents) && raw.maxSubagents >= 1 && raw.maxSubagents <= MAX_SUBAGENTS_CAP ? { maxSubagents: raw.maxSubagents } : {}), ...(typeof raw.lanAllowCidrs === "string" ? { lanAllowCidrs: raw.lanAllowCidrs } : {}) };
 	}
 	return undefined;
 }

@@ -11,6 +11,7 @@ import { checkRemoteUrl } from "../git/git-policy.js";
 import { modelInfo } from "../agent/harness.js";
 import { clampMaxContinues } from "../agent/keep-going.js";
 import { checkSettings, isThinkingLevel, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "../chats/settings.js";
+import { egressAllowFilePath, writeEgressAllowFile } from "../lib/egress-allow-file.js";
 import { sendResult } from "./errors.js";
 import type { AppContext } from "../app-context.js";
 import type { WsHandler } from "./session.js";
@@ -30,9 +31,17 @@ export const handleSettings: WsHandler<"settings.set"> = async (ctx, socket, msg
 	const info = modelInfo(ctx.models, String(msg.modelId), provider);
 	if (!info) return sendResult(socket, false, { error: "Unknown model." });
 	if (typeof msg.contextLimit !== "number" || typeof msg.maxTurns !== "number") return sendResult(socket, false, { error: "Settings must be numbers." });
-	const next: ChatSettings = { provider, modelId: info.id, thinkingLevel: isThinkingLevel(msg.thinkingLevel) ? msg.thinkingLevel : "off", contextLimit: msg.contextLimit, maxTurns: msg.maxTurns, ...(msg.maxSubagents !== undefined ? { maxSubagents: msg.maxSubagents } : ctx.settings.maxSubagents !== undefined ? { maxSubagents: ctx.settings.maxSubagents } : {}) };
+	const lanAllowCidrs = typeof msg.lanAllowCidrs === "string" ? msg.lanAllowCidrs.trim() : ctx.settings.lanAllowCidrs;
+	const next: ChatSettings = { provider, modelId: info.id, thinkingLevel: isThinkingLevel(msg.thinkingLevel) ? msg.thinkingLevel : "off", contextLimit: msg.contextLimit, maxTurns: msg.maxTurns, ...(msg.maxSubagents !== undefined ? { maxSubagents: msg.maxSubagents } : ctx.settings.maxSubagents !== undefined ? { maxSubagents: ctx.settings.maxSubagents } : {}), ...(lanAllowCidrs !== undefined ? { lanAllowCidrs } : {}) };
 	const problem = checkSettings(next, info);
 	if (problem) return sendResult(socket, false, { error: problem });
+	// LAN-GUI: publish changed ranges to the egress allow file (atomic rename) BEFORE saving the
+	// settings, so a file failure refuses the whole save and changes nothing; the boot sync in
+	// harness.ts rewrites the file from the saved value, converging any divergence the other way.
+	if (lanAllowCidrs !== ctx.settings.lanAllowCidrs) {
+		const allowPath = egressAllowFilePath();
+		if (allowPath) writeEgressAllowFile(allowPath, lanAllowCidrs ?? "");
+	}
 	// Persist first, then apply: a save failure changes nothing (no chat runs the unsaved settings, and
 	// ctx.settings stays in step with disk). A save throw propagates to the router's generic failure reply.
 	saveSettings(ctx.config.dataDir, next);

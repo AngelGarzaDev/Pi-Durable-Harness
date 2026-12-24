@@ -48,7 +48,7 @@ export type ClientMessage =
 	// Load-earlier paging (PLAN LE1): the browser asks for the page of entries just
 	// before the oldest entry it holds (beforeEntryId, exclusive) in its open chat.
 	| { type: "chat.earlier"; conversationId: number; beforeEntryId: number } & RequestMeta
-	| { type: "settings.set"; modelId: string; provider?: string; thinkingLevel?: string; contextLimit: number; maxTurns: number; maxSubagents?: number } & RequestMeta
+	| { type: "settings.set"; modelId: string; provider?: string; thinkingLevel?: string; contextLimit: number; maxTurns: number; maxSubagents?: number; lanAllowCidrs?: string } & RequestMeta
 	| { type: "settings.chat-instructions"; text: string } & RequestMeta
 	// Home Assistant voice keys (goal 10). The plain key is returned once, by api-key-create only.
 	| { type: "api-key.list" } & RequestMeta

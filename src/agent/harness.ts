@@ -19,6 +19,7 @@ import { SPOKEN_RULE } from "../voice/spoken-rule.js";
 import { messageThreadsEnabled, withMessageThreadsSetting, withToolChangeThinkingGuard } from "./message-threads.js";
 import { WORKSPACE_ROOT } from "../folders/chat-folder.js";
 import { checkSettings, compactionFor, defaultSettings, isThinkingLevel, loadGitRemote, loadSettings, migrateLegacyDefaultContextLimit, providerOf, PROVIDER_IDS, registeredCustomProviderIdsList, type ChatSettings, type ModelInfo } from "../chats/settings.js";
+import { egressAllowFilePath, writeEgressAllowFile } from "../lib/egress-allow-file.js";
 import { CustomProviderStore, compileCustomProvider } from "../providers/custom-providers.js";
 import { readApiKey, readOptionalApiKey, readOptionalKey, readRunnerToken } from "../lib/config.js";
 import { ReviewSettings, reviewExtension } from "./review.js";
@@ -242,6 +243,18 @@ export async function openHarness(options: OpenHarnessOptions) {
 	// A saved limit of exactly the old 100,000 default migrates to the model's max (the new default);
 	// any other saved value is kept as the deliberate choice it is.
 	if (saved && savedInfo && !checkSettings(saved, savedInfo)) settings = migrateLegacyDefaultContextLimit({ ...saved, provider: providerOf(saved) }, savedInfo);
+	// LAN-GUI boot sync: when a GUI value was saved, republish it to the egress allow file so a
+	// fresh or emptied volume converges back to the saved ranges at startup.
+	if (settings.lanAllowCidrs !== undefined) {
+		const allowPath = egressAllowFilePath();
+		if (allowPath) {
+			try {
+				writeEgressAllowFile(allowPath, settings.lanAllowCidrs);
+			} catch (error) {
+				console.error("LAN allow file boot sync failed: " + (error instanceof Error ? error.message : String(error)));
+			}
+		}
+	}
 	const root = await harness.root(context, {
 		agent: { model: { provider: providerOf(settings), modelId: settings.modelId } },
 	});
