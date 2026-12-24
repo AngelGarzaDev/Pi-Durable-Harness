@@ -280,6 +280,7 @@ export const appState = {
 	ttsPending: false,
 	pendingText: null,
 	pendingSpeechTag: "",
+	pendingSpeechVoiceKey: "",
 	ttsLate: false,
 	retiredTtsGen: null,
 	deferredAutoText: null,
