@@ -1033,7 +1033,7 @@ function renderDock(questions, pushes, queued, subagents) {
 // Auto-scroll: the transcript follows the newest text until the person scrolls up (public/scroll-follow.js).
 out.addEventListener("scroll", () => {
 	if (appState.anchor) {
-		const anchorEl = [...out.querySelectorAll("[data-entry-id]")].find((el) => String(el.dataset.entryId) === String(appState.anchor.entryId));
+		const anchorEl = [.../** @type {NodeListOf<HTMLElement>} */ (out.querySelectorAll("[data-entry-id]"))].find((el) => String(el.dataset.entryId) === String(appState.anchor.entryId));
 		if (!anchorEl || !anchorEl.offsetHeight) appState.anchor = null;
 		else {
 			const relTop = anchorEl.getBoundingClientRect().top - out.getBoundingClientRect().top + out.scrollTop;
@@ -1747,7 +1747,7 @@ function render(entries, conversationId, versions) {
 	}
 	let anchoredTop = null;
 	if (appState.anchor && conversationId !== undefined && conversationId !== null && String(appState.anchor.conversationId) === String(conversationId)) {
-		const anchorEl = [...out.querySelectorAll("[data-entry-id]")].find((el) => String(el.dataset.entryId) === String(appState.anchor.entryId));
+		const anchorEl = [.../** @type {NodeListOf<HTMLElement>} */ (out.querySelectorAll("[data-entry-id]"))].find((el) => String(el.dataset.entryId) === String(appState.anchor.entryId));
 		if (!anchorEl) appState.anchor = null;
 		else if (anchorEl.offsetHeight) { // SCROLL-ON-SEND review F5: a hidden anchor (show-filter) is kept, not dropped, so lifting the filter re-pins; the scroll listener still cancels it on any scroll event while hidden (manual or programmatic); follow-to-bottom is then the sane fallback (reviewer F5 note)
 			const pos = { top: anchorEl.getBoundingClientRect().top - out.getBoundingClientRect().top + out.scrollTop, bottom: anchorEl.getBoundingClientRect().bottom - out.getBoundingClientRect().top + out.scrollTop };
