@@ -1,11 +1,11 @@
 # STATE
 
-## agent_b (2026-12-24) — LOOP-SCRUB CLOSED (PR #694 merged f0936ee387f28eab0065bdfeac1aba1516abcc98, pinned 0e5d12857ebd741af194a17a1ef5fce8bcdbb64e, CI green; claim released after closeout)
-- Done: request-time view-only loop scrubber in nudge.ts (scrubLoopText beside scrubRawToolCallText) collapses at-least-8 bare acp ref runs and at-least-30 digit-normalised identical lines in over-12000-char blocks; fence-aware, memoised digit keys, assistant-only, transcript untouched; impl 70005ec, reviewer fixes 0486b97; gate 2529=2467/23/39; reviewer APPROVE-WITH-NOTES recorded in NOTES then fixed.
-- Next: nothing claimable unattended; remaining PLAN voice umbrella/U1 owner live legs + BC-P2 owner specs; mid-stream loop watcher follow-up stays in the PLAN LOOP-SCRUB card.
-- How to run: targeted node --import tsx --test tests/bc-loop-scrub.test.ts tests/context-limit-resolver.test.ts; full npm test vs 23/39 (timeout900000); typecheck CI-authoritative.
+## agent_b (2026-12-24) — WORKMIN CLOSED (PR #699 merged 2d42c98199ee62e5e5d8345f36cdd61121a2aa2d, pinned 15c29e0a8c48848204816f99dc10c94f5706ca67, CI green)
+- Done: working/current-activity detail defaults by view mode via boxesExpandedByDefault(showFilterMode) — minimized in Conversation/Problems, shown in Everything; resets in resetWorkingTimer, showWorkingDetail idle edge, applyShowFilter (+render, reviewer LOW-1 fix 15c29e0), setShowFilter (+render); manual click toggle unchanged. Impl 72ae0bb; independent reviewer APPROVE-WITH-NOTES recorded in NOTES; gate 2540=2478/23/39 baseline exact.
+- Next: nothing claimable unattended; remaining PLAN voice umbrella/U1 owner live legs + BC-P2 owner specs.
+- How to run: targeted npx tsx --test tests/working-detail-ui.test.ts tests/show-filter.test.ts; full npm test vs 23/39 (codemode timeout 900000); typecheck CI-authoritative.
 - Known failures: container baseline 23/39 only.
-- Needs the user: hand redeploy (merges deploy nothing) then verify the BC nudge fires on a reopened chat near its limit (BC-LIMIT); standing owed EVERYTHING-OPEN visual, NOTE-MARKER Claude cacheRead (docker logs <app> | grep cache-drop; drop right after a fold expected), FOLDER-FILES visual, L1/B1 device QA, U1 legs or waiver, BC-P2 four specs.
+- Needs the user: hand redeploy (merges deploy nothing) then visual check — Conversation view working box minimized by default, Everything shown, click label toggles; standing owed BC nudge on reopened chat, EVERYTHING-OPEN visual, NOTE-MARKER cacheRead (docker logs <app> | grep cache-drop), FOLDER-FILES visual, L1/B1 QA, U1 legs or waiver, BC-P2 specs.
 
 ## agent_a (2026-12-24) — VF3 implemented, gates green; committing, then merge-update onto origin/main 2d42c98 (WORKMIN PR #699 landed while branch was off ecccd5), push/PR/merge, closeout
 - Current task: VF3 voice debug capture. Implementation + independent-reviewer fixes are applied in the worktree; next step is commit, merge-update, PR, merge, claim release, closeout. Claim 25f3a19 held on origin/agent/shared-claims; branch agent/a-vf3-debug-capture.

@@ -81,13 +81,21 @@ test("app.css styles the working detail panel in the base rules and the last pho
 	assert.ok(css.slice(baseAt, css.indexOf("}", baseAt)).includes("max-width: var(--col)"), "base rule uses --col");
 });
 
-test("WORK-1: the working detail panel is shown by default; the click toggle still collapses it", () => {
+test("WORKMIN: working detail default follows view mode; the click toggle still collapses it", () => {
 	const state = readPublic("state.js");
-	assert.ok(state.includes("workingDetailOpen: true,"), "state default shows the working detail");
+	assert.ok(state.includes("workingDetailOpen: true,"), "state initial default (pre-mode) unchanged");
 	const appJs = readPublic("app.js");
-	assert.equal(appJs.includes("workingDetailOpen = false"), false, "no reset closes the working detail by default");
-	assert.ok(appJs.includes("appState.workingDetailOpen = true; // WORK-1: a new chat starts with the working detail shown"), "chat switch resets to shown");
-	assert.ok(appJs.includes("if (!busy) appState.workingDetailOpen = true; // WORK-1: the next run starts with the detail shown again"), "idle edge resets to shown for the next run");
+	assert.equal(appJs.includes("workingDetailOpen = true; // WORK-1"), false, "WORK-1 always-shown resets replaced");
+	const resets = appJs.split("appState.workingDetailOpen = boxesExpandedByDefault(showFilterMode);").length - 1;
+	assert.ok(resets >= 4, "mode-aware default reset in resetWorkingTimer, showWorkingDetail, applyShowFilter, setShowFilter");
+	const applyAt = appJs.indexOf("function applyShowFilter(chatId) {");
+	assert.ok(applyAt >= 0, "applyShowFilter present");
+	assert.ok(appJs.slice(applyAt, appJs.indexOf("function setShowFilter", applyAt)).includes("appState.workingDetailOpen = boxesExpandedByDefault(showFilterMode);"), "applying a stored mode resets the working detail to that mode default");
+	const setAt = appJs.indexOf("function setShowFilter(mode) {");
+	assert.ok(setAt >= 0, "setShowFilter present");
+	const setSlice = appJs.slice(setAt, appJs.indexOf("for (const btn of", setAt));
+	assert.ok(setSlice.includes("appState.workingDetailOpen = boxesExpandedByDefault(showFilterMode);"), "switching mode resets the working detail to the new mode default");
+	assert.ok(setSlice.includes("renderWorkingDetail();"), "switching mode re-renders the working detail panel");
 	assert.ok(appJs.includes("const open = enabled && appState.workingDetailOpen;"), "panel follows the flag whenever detail text exists while busy");
 	assert.ok(appJs.includes("appState.workingDetailOpen = !appState.workingDetailOpen;"), "clicking the working label still toggles it closed/open");
 });
