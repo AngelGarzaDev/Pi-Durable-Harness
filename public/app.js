@@ -393,7 +393,8 @@ function items(entry) {
 				const callsText = `codemode calls:\n${calls.join("\n")}`;
 				const body = text ? `${text}\n\n${callsText}` : callsText;
 				result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result codemode${err}`, text: body, kind: msg.isError ? "error" : "work", sum: calls.join(", "), key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
-			} else result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text, kind: kindForTool({ tool: msg.toolName ?? "", isError: msg.isError }), sum: (msg.toolName === "delegate" || msg.toolName === "delegate_wait") ? "" : undefined, key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
+			} else if (msg.toolName === "ask_user") result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: msg.isError ? "answer (error)" : "answer", text, kind: msg.isError ? "error" : "question", tool: msg.toolName, ok: !msg.isError });
+			else result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text, kind: kindForTool({ tool: msg.toolName ?? "", isError: msg.isError }), sum: (msg.toolName === "delegate" || msg.toolName === "delegate_wait") ? "" : undefined, key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
 		} else {
 			const blocks = Array.isArray(msg.content) ? msg.content : [{ type: "text", text: String(msg.content ?? "") }];
 			// Text in a message that also calls tools (or ends toolUse) is interim commentary while the
@@ -414,6 +415,7 @@ function items(entry) {
 					// task text, not the JSON arguments blob. The full arguments stay as the row body.
 					const cinfo = b.name === "delegate" ? delegateCallInfo(b.arguments) : null;
 					if (cinfo) result.push({ cls: "tool-call", label: delegateCallLabel(cinfo), kind: "subagent", text: JSON.stringify(b.arguments ?? {}), sum: cinfo.task, key: `${entry.id}:${result.length}`, tool: b.name, args: b.arguments ?? {}, durationMs: msg.durationMs, msgKey: `${entry.id}:${msgIndex}` });
+					else if (b.name === "ask_user") result.push({ cls: "tool-call", label: "question", kind: "question", text: (typeof b.arguments?.question === "string" && b.arguments.question ? b.arguments.question : JSON.stringify(b.arguments ?? {})) + (Array.isArray(b.arguments?.options) && b.arguments.options.length ? " - options: " + b.arguments.options.map((o) => typeof o === "string" ? o : (o?.label ?? o?.value ?? "")).filter(Boolean).join(" / ") : ""), tool: b.name, args: b.arguments ?? {}, durationMs: msg.durationMs, msgKey: `${entry.id}:${msgIndex}` });
 					else result.push({ cls: "tool-call", label: `call ${b.name}`, kind: "work", text: JSON.stringify(b.arguments ?? {}), key: `${entry.id}:${result.length}`, tool: b.name, args: b.arguments ?? {}, durationMs: msg.durationMs, msgKey: `${entry.id}:${msgIndex}` });
 				}
 			}

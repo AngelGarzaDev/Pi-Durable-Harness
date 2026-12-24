@@ -3,7 +3,7 @@
 // by icon AND shape AND colour, never colour alone. Pure functions, so tests can load this file
 // without a browser. The colour tokens live in public/app.css (`--k-<kind>` + `--k-<kind>-tint`).
 
-export const KINDS = ["you", "steer", "spoken", "answer", "note", "thinking", "work", "subagent", "fold", "event", "error"];
+export const KINDS = ["you", "steer", "spoken", "answer", "question", "note", "thinking", "work", "subagent", "fold", "event", "error"];
 
 // The CSS token each kind's colour comes from (attn is the shared needs-you orange, WA-6).
 export const KIND_TOKEN_VARS = {
@@ -11,6 +11,7 @@ export const KIND_TOKEN_VARS = {
 	steer: "--k-steer",
 	spoken: "--k-spoken",
 	answer: "--k-answer",
+	question: "--k-question",
 	note: "--k-note",
 	thinking: "--k-thinking",
 	work: "--k-work",
@@ -36,10 +37,12 @@ export function kindForAssistantPhase(phase) {
 	return phase === "interim" ? "note" : "answer";
 }
 
-// Tool calls and results: delegate work (calls, results, waits) is a subagent; a failed
-// non-delegate result is an error row; everything else is plain work.
+// Tool calls and results: delegate work (calls, results, waits) is a subagent; ask_user
+// is a question box (ASK-VIEW; a no-answer error stays an error row); a failed result is
+// an error row; everything else is plain work.
 /** @param {{ tool?: string, isError?: boolean, delegate?: unknown }} [info] */
 export function kindForTool({ tool, isError, delegate } = {}) {
+	if (tool === "ask_user") return isError ? "error" : "question";
 	if (delegate || tool === "delegate" || tool === "delegate_wait") return "subagent";
 	return isError ? "error" : "work";
 }
