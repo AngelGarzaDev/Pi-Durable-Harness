@@ -103,10 +103,14 @@ test("OPEN-1: every transcript box builder defaults open in Everything, manual c
 	assert.match(app, /import \{ normalizeShowMode, readShowMode, showFilterClass, writeShowMode, boxesExpandedByDefault \} from "\.\/views\/show-filter\.js";/, "app.js imports the default-open helper");
 	assert.match(state, /export const closedTools = new Set\(\);/, "state.js carries the manual-close set for tool rows");
 	assert.match(state, /export const closedRuns = new Set\(\);/, "state.js carries the manual-close set for runs");
-	assert.match(app, /row\.open = !closedTools\.has\(it\.key\) && \(openTools\.has\(it\.key\) \|\| boxesExpandedByDefault\(showFilterMode\)\);/, "tool rows open by default in Everything unless manually closed");
+	assert.match(app, /const createdOpen = !closedTools\.has\(it\.key\) && \(openTools\.has\(it\.key\) \|\| boxesExpandedByDefault\(showFilterMode\)\);/, "tool rows open by default in Everything unless manually closed");
+	assert.match(app, /row\.open = createdOpen;/, "tool row starts at the computed creation state");
+	assert.match(app, /if \(row\.open === createdOpen\) return;/, "the creation toggle echo is swallowed so a default-open is not recorded as a manual open (review LOW-1)");
 	assert.match(app, /if \(row\.open\) \{ openTools\.add\(it\.key\); closedTools\.delete\(it\.key\); \}/, "opening a tool row records the manual open and clears the manual close");
 	assert.match(app, /else \{ openTools\.delete\(it\.key\); closedTools\.add\(it\.key\); \}/, "closing a tool row records the manual close");
-	assert.match(app, /run\.open = !closedRuns\.has\(runKey\) && \(runOpen\.has\(runKey\) \|\| boxesExpandedByDefault\(showFilterMode\)\);/, "runs open by default in Everything unless manually closed");
+	assert.match(app, /const createdOpen = !closedRuns\.has\(runKey\) && \(runOpen\.has\(runKey\) \|\| boxesExpandedByDefault\(showFilterMode\)\);/, "runs open by default in Everything unless manually closed");
+	assert.match(app, /run\.open = createdOpen;/, "run starts at the computed creation state");
+	assert.match(app, /if \(run\.open === createdOpen\) return;/, "the creation toggle echo is swallowed for runs too (review LOW-1)");
 	assert.match(app, /if \(run\.open\) \{ runOpen\.add\(runKey\); closedRuns\.delete\(runKey\); \}/, "opening a run records the manual open and clears the manual close");
 	assert.match(app, /else \{ runOpen\.delete\(runKey\); closedRuns\.add\(runKey\); \}/, "closing a run records the manual close");
 	assert.match(app, /fold\.open = boxesExpandedByDefault\(showFilterMode\);/, "fold summaries open by default in Everything");

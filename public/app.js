@@ -1008,6 +1008,10 @@ function maybeLoadEarlier() {
 	void wsRequester.request({ type: "chat.earlier", conversationId, beforeEntryId: oldestId, requestId }).then(clearLoading, clearLoading);
 }
 
+// Owned here, above the WA-7 block that also writes it, so the box builders below can
+// never hit the TDZ if a future synchronous caller renders during module evaluation.
+let showFilterMode = "everything";
+
 // Tool blocks the reader has expanded (or that Everything mode opened by default, OPEN-1),
 // minus the ones the reader manually collapsed (closedTools). Keys are entry id and position,
 // so the reader's choice stays open/closed when the transcript is rebuilt.
@@ -1072,9 +1076,14 @@ function renderToolRow(it) {
 	row.append(head, body);
 	// The full text is only put in the page while the row is open, so long results cost nothing when closed.
 	const paint = () => { body.textContent = row.open ? it.text : ""; };
-	row.open = !closedTools.has(it.key) && (openTools.has(it.key) || boxesExpandedByDefault(showFilterMode));
+	const createdOpen = !closedTools.has(it.key) && (openTools.has(it.key) || boxesExpandedByDefault(showFilterMode));
+	row.open = createdOpen;
 	paint();
+	// Assigning row.open queues one async toggle echo; swallow it while the state is
+	// unchanged so a default-open is not recorded as a manual open (review LOW-1).
+	let seeding = true;
 	row.addEventListener("toggle", () => {
+		if (seeding) { seeding = false; if (row.open === createdOpen) return; }
 		if (row.open) { openTools.add(it.key); closedTools.delete(it.key); }
 		else { openTools.delete(it.key); closedTools.add(it.key); }
 		paint();
@@ -1093,8 +1102,11 @@ function renderRun(items) {
 	run.className = "run kind-work";
 	if (summary.errors > 0) run.classList.add("run-has-error");
 	const runKey = items[0].key;
-	run.open = !closedRuns.has(runKey) && (runOpen.has(runKey) || boxesExpandedByDefault(showFilterMode));
+	const createdOpen = !closedRuns.has(runKey) && (runOpen.has(runKey) || boxesExpandedByDefault(showFilterMode));
+	run.open = createdOpen;
+	let seeding = true; // swallow the creation toggle echo, as in renderToolRow (review LOW-1)
 	run.addEventListener("toggle", () => {
+		if (seeding) { seeding = false; if (run.open === createdOpen) return; }
 		if (run.open) { runOpen.add(runKey); closedRuns.delete(runKey); }
 		else { runOpen.delete(runKey); closedRuns.add(runKey); }
 	});
@@ -1169,8 +1181,7 @@ function renderRun(items) {
 // WA-7 show filter: mode per chat (localStorage, guarded in show-filter.js), applied as a
 // class on #transcript; CSS hides kinds, so switching never re-renders and the scrollHeight-
 // based follow-to-bottom logic is unaffected.
-let showFilterChatId = null;
-let showFilterMode = "everything";
+let showFilterChatId = null; // showFilterMode itself lives above renderToolRow (TDZ hardening, LOW-4)
 function paintShowFilter() {
 	out.classList.remove("show-everything", "show-conversation", "show-problems");
 	out.classList.add(showFilterClass(showFilterMode));
