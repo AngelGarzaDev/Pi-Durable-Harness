@@ -20,7 +20,7 @@ Cards in cards/CACHE.md. CACHE-LOG first; the other "Depends: nothing" cards can
 - [x] MCP-KEEP an MCP server's tools stay listed while it restarts — Depends: nothing — cards/CACHE.md — MERGED PR #656 (merge 4a3f5e30c6b725e68d795e4ec1d7ee921cb00637, pinned c5c9f142199b652d830e0c71dc5268ab361b67f6, CI test+compose-config success)
 - [x] ANSWER-CAP long subagent answers reach the parent — Depends: nothing — cards/CACHE.md — MERGED PR #658 (merge 659fed03b70344b8c840aa5ccb057fd88ca251e8, pinned 45a9bcc3ab15a2e57acd60971bbd716d6b437623, CI test+compose-config success)
 - [ ] RULES-RESTART a restart never drops AGENTS.md from a chat — Depends: CHILD-SETTINGS — cards/CACHE.md
-- [ ] NOTE-MARKER billion-context notes no longer defeat Claude's cache (Claude only) — Depends: nothing — cards/CACHE.md [~] agent_b agent/b-note-marker
+- [x] NOTE-MARKER billion-context notes no longer defeat Claude's cache (Claude only) — Depends: nothing — cards/CACHE.md — MERGED PR #660 (merge badafcbb81ce6f3d8a49e5ddb38201a3cb77d12b, pinned a600fbfeb3a3939f6598f8321e4504041a1f01fd, CI test+compose-config success)
 
 ## FOLDER-ACTIVITY — an icon per working/attention chat on collapsed folders (owner 2026-12-24) [x] agent_a agent/a-folder-activity — MERGED PR #648 (merge 01260dffa13e5b78f431f641ae9c6e632cdb3003, pinned b3b453b65641f3835a668f4b5a6ff3f35de84003; merge-update onto 4c2101c docs-only, CI test+compose-config success at pinned head); claim released 13b9fe4296c2210e91c439d57fec1f5a090a7959 on origin/agent/shared-claims
 

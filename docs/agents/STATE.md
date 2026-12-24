@@ -1,9 +1,9 @@
 # STATE
 
-## agent_b (2026-12-24) — NOTE-MARKER in flight (branch agent/b-note-marker, claimed a44eefd on origin/agent/shared-claims)
+## agent_b (2026-12-24) — NOTE-MARKER CLOSED (PR #660 merged badafcbb81ce6f3d8a49e5ddb38201a3cb77d12b, pinned a600fbfeb3a3939f6598f8321e4504041a1f01fd, CI green; closeout in this PR)
 
 - Current task: CACHE card NOTE-MARKER (docs/agents/cards/CACHE.md lines 45-82; bug docs/bugs/note-takes-claude-cache-marker.md, severity medium — high on Claude). Build per card: new src/extensions/billion-context/cache-marker.ts moveCacheMarkerOffNotes (verbatim helper in card) plus a beforeProviderRequest hook beside beforeRequest in billion-context/nudge.ts (Claude only by construction: no cache_control marker, payload untouched). Test-first in new tests/cache-marker.test.ts.
-- In flight: none — reviewer APPROVE-WITH-NOTES recorded first in NOTES, lead fixes applied (malformed-element guards, test-fidelity repairs + 3 tests, Claude-only wording); full gate 2430=2372/22/36 exact baseline. Next: commit fixes+docs, push agent/b-note-marker, PR, pinned CI green, merge, closeout (tick PLAN NOTE-MARKER, bug Fixed-in PR, STATE CLOSED), release claim a44eefd; then RULES-RESTART last (its CHILD-SETTINGS dependency already merged).
+- In flight: none — reviewer APPROVE-WITH-NOTES recorded first in NOTES, lead fixes applied (malformed-element guards, test-fidelity repairs + 3 tests, Claude-only wording); full gate 2430=2372/22/36 exact baseline. Merged at pinned a600fbf (after one CI typecheck-fix push), CI green; closeout in this PR ticks PLAN and the bug Fixed-in. Next: release claim a44eefd line, then claim RULES-RESTART (final CACHE card).
 - How to run/test: in .worktrees/agent_b — targeted node --import tsx --test tests/cache-marker.test.ts plus bc-* suites; full npm test vs 22 known container baseline (2417 tests at ANSWER-CAP closeout). Typecheck CI-authoritative (no local tsc). Owner check after redeploy (Claude only): in a chat with a saved rule, CACHE-LOG cacheRead should grow each round instead of staying flat.
 - Known failures: none new (22 container-baseline fails only).
 - Needs the user: nothing new. Standing: merges deploy nothing, owner redeploys by hand; prod 8787/8790 untouched; DOC-SIZES archive debt stands (unchecked PLAN item, not bundled).
