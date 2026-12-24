@@ -45,7 +45,7 @@ test("the unlock bar has the token form, the state line and the message line", (
 test("every control that needs the app token sits inside a gated fieldset", () => {
 	const blocks = gatedBlocks().join("\n");
 	const gated = [
-		"ttsurl", "stturl", "ttsEmotion", // voice server addresses (audio-url: ttsUrl/sttUrl/ttsEmotion)
+		"ttsurl", "stturl", "ttsEmotion", "ttsmodel", "ttssamplefile", "ttssampleupload", "ttssampledelete", // voice server addresses (audio-url: ttsUrl/sttUrl/ttsEmotion/ttsModel + voice sample)
 		"voicekeys", "voicelabel", // Home Assistant keys (api-key-create, api-key-revoke)
 		"keyinput", "keyclear", // AI key (auth-set, auth-clear)
 		"gitremoteurl", // GitHub remote (git-remote)
@@ -54,6 +54,10 @@ test("every control that needs the app token sits inside a gated fieldset", () =
 		"secretslist", "secretname", "grantlist", // secrets (secrets-set, secrets-remove, secret-grant)
 	];
 	for (const id of gated) assert.match(blocks, new RegExp(`id="${id}"`), `#${id} must be behind the unlock`);
+	assert.match(html, /id="ttssamplestatus"/, "the voice-sample status line exists in the Voice panel");
+	assert.match(js, /ttsModel: ttsModelInput/, "saving the Voice panel sends the TTS model");
+	assert.match(js, /fetch\("\/voice-sample", \{ method: "POST"/, "the sample upload posts to /voice-sample");
+	assert.match(js, /fetch\("\/voice-sample", \{ method: "DELETE"/, "the sample remove deletes /voice-sample");
 	for (const id of ["model", "limit", "maxturns"]) assert.doesNotMatch(blocks, new RegExp(`id="${id}"`), `#${id} needs no unlock`);
 });
 

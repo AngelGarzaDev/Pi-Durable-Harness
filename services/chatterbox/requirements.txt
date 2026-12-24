@@ -1,0 +1,6 @@
+# Original Chatterbox (ResembleAI/chatterbox, MIT). Unpinned pending the first real build:
+# pin the exact version here once a build is verified (see README.md).
+chatterbox-tts
+librosa
+numpy
+

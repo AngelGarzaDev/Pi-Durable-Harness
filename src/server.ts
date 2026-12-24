@@ -4,6 +4,8 @@ import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { ConversationBusy, LiveDoc } from "@earendil-works/pi-durable";
 import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, publicApiKeys, revokeApiKey } from "./secrets/api-keys.js";
 import { audioUrlsNow, bootstrapPostHarness, bootstrapPreHarness, makeVoice, pruneChatMapsFor } from "./bootstrap.js";
+import { isTurboTtsModel } from "./integrations/audio-settings.js";
+import { deleteVoiceSample, loadVoiceSampleMeta, saveVoiceSample, setVoiceSampleEnrolled, validateVoiceSample, voiceSampleMime } from "./integrations/voice-sample.js";
 import type { AppContext, AppRuntime, OpenedAppContext } from "./app-context.js";
 import { clampMaxContinues } from "./agent/keep-going.js";
 import { latestTurnLimitCheck } from "./agent/turn-limit.js";
@@ -504,6 +506,79 @@ async function readBody(req: import("node:http").IncomingMessage, limit = MAX_LO
 	return Buffer.concat(chunks).toString("utf8");
 }
 
+async function readBodyBytes(req: import("node:http").IncomingMessage, limit: number): Promise<Buffer> {
+	const chunks: Buffer[] = [];
+	let size = 0;
+	for await (const chunk of req) {
+		size += (chunk as Buffer).length;
+		if (size > limit) throw new Error("body too large");
+		chunks.push(chunk as Buffer);
+	}
+	return Buffer.concat(chunks);
+}
+
+// POST /voice-sample: raw sample bytes as the body, file name in x-file-name (URL-encoded), the same shape
+// as /upload but app-side only: a voice sample must never land in a runner workspace. Authenticated like
+// every non-open path above. The sample is saved unenrolled, then enrolment with the configured TTS server
+// is attempted only for a non-default model (the default turbo server rejects a voice field).
+async function handleVoiceSamplePost(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse): Promise<void> {
+	const reply = (status: number, payload: unknown): void => { res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(payload)); };
+	if (Number(req.headers["content-length"] ?? 0) > MAX_AUDIO_BYTES) {
+		req.resume();
+		return reply(413, { ok: false, error: "The voice sample is too large (10 MB maximum)." });
+	}
+	let bytes: Buffer;
+	try {
+		bytes = await readBodyBytes(req, MAX_AUDIO_BYTES);
+	} catch {
+		return reply(413, { ok: false, error: "The voice sample is too large (10 MB maximum)." });
+	}
+	let decoded = "";
+	try { decoded = decodeURIComponent(String(req.headers["x-file-name"] ?? "")); } catch { decoded = ""; }
+	const checked = validateVoiceSample(bytes, decoded);
+	if (!checked.ok) return reply(checked.status, { ok: false, error: checked.error });
+	let meta = saveVoiceSample(config.dataDir, bytes, decoded, checked.ext);
+	let notice: string | undefined;
+	const urls = audioUrlsNow(config);
+	if (!isTurboTtsModel(urls.ttsModel)) {
+		if (ctx.voice.ttsAvailable) {
+			try {
+				await ctx.voice.enrollVoice(bytes, decoded, voiceSampleMime(checked.ext));
+				meta = setVoiceSampleEnrolled(config.dataDir, true, meta) ?? meta;
+			} catch (error) {
+				console.error("voice sample enrolment failed:", error);
+				notice = "Saved, but the TTS server could not enrol it yet. Check the TTS address and model, then save the Voice server settings again.";
+			}
+		} else {
+			notice = "Saved. It will enrol when a TTS server address is set and the Voice server settings are saved.";
+		}
+	} else {
+		notice = "Saved. It will enrol when the TTS model is changed from the default turbo model (which cannot clone voices) and the Voice server settings are saved.";
+	}
+	const current = loadVoiceSampleMeta(config.dataDir);
+	try { ctx.voice = makeVoice(config); } catch (error) { console.error("voice client rebuild failed after saving voice sample:", error); }
+	if (current === null) return reply(200, { ok: true, hasTtsVoiceSample: false, ttsVoiceSample: null, enrolled: false, ...(notice ? { notice } : {}) });
+	reply(200, { ok: true, hasTtsVoiceSample: true, ttsVoiceSample: current, enrolled: current.enrolled, ...(notice ? { notice } : {}) });
+}
+
+// DELETE /voice-sample: deregisters an enrolled voice best-effort, then removes the sample and its
+// settings metadata. Speech falls back to the server default voice at once (the client is rebuilt).
+async function handleVoiceSampleDelete(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse): Promise<void> {
+	const reply = (status: number, payload: unknown): void => { res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(payload)); };
+	const before = loadVoiceSampleMeta(config.dataDir);
+	let notice: string | undefined;
+	if (before?.enrolled && ctx.voice.ttsAvailable && !isTurboTtsModel(audioUrlsNow(config).ttsModel)) {
+		try { await ctx.voice.deregisterVoice(); } catch (error) {
+			console.error("voice sample deregistration failed:", error);
+			notice = "Removed here, but the TTS server could not remove its copy of the voice; delete it there too.";
+		}
+	}
+	deleteVoiceSample(config.dataDir);
+	try { ctx.voice = makeVoice(config); } catch (error) { console.error("voice client rebuild failed after deleting voice sample:", error); }
+	reply(200, { ok: true, hasTtsVoiceSample: false, ttsVoiceSample: null, ...(notice ? { notice } : {}) });
+}
+
+
 const server = createServer(async (req, res) => {
 	for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
 	const url = new URL(req.url ?? "/", "http://localhost");
@@ -560,6 +635,18 @@ const server = createServer(async (req, res) => {
 		}
 		return;
 	}
+	if (url.pathname === "/voice-sample" && req.method === "POST") {
+		await handleVoiceSamplePost(req, res).catch((error) => {
+			if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: publicError(error) }));
+		});
+		return;
+	}
+	if (url.pathname === "/voice-sample" && req.method === "DELETE") {
+		await handleVoiceSampleDelete(req, res).catch((error) => {
+			if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: publicError(error) }));
+		});
+		return;
+	}
 	if (url.pathname.startsWith("/upload/") && req.method === "POST") {
 		await handleStage(req, res, url).catch((error) => {
 			if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: publicError(error) }));
@@ -590,7 +677,8 @@ const server = createServer(async (req, res) => {
 function settingsPayload(): ServerMessage {
 	const info = modelInfo(models, ctx.settings.modelId, providerOf(ctx.settings));
 	const urls = audioUrlsNow(config);
-	return { type: "settings", settings: ctx.settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, githubRepos: listPairings(loadGithubRepos(config.dataDir)), ttsUrl: urls.ttsUrl, sttUrl: urls.sttUrl, ttsEmotion: urls.ttsEmotion, search: buildSearchPayload(ctx.searchSettings.load(), ctx.secretStore), version: config.version, gitSha: config.gitSha, customProviders: ctx.customProviders.list().map((def) => ({ ...def, hasKey: ctx.secretStore.has(customProviderSecretName(def.id)) })) };
+	const sampleMeta = loadVoiceSampleMeta(config.dataDir);
+	return { type: "settings", settings: ctx.settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, githubRepos: listPairings(loadGithubRepos(config.dataDir)), ttsUrl: urls.ttsUrl, sttUrl: urls.sttUrl, ttsEmotion: urls.ttsEmotion, ttsModel: urls.ttsModel, hasTtsVoiceSample: sampleMeta !== null, ttsVoiceSample: sampleMeta, search: buildSearchPayload(ctx.searchSettings.load(), ctx.secretStore), version: config.version, gitSha: config.gitSha, customProviders: ctx.customProviders.list().map((def) => ({ ...def, hasKey: ctx.secretStore.has(customProviderSecretName(def.id)) })) };
 }
 
 // Every chat, following the cursor past the 200-row page size (review F10: the list used to stop at 200).

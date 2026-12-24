@@ -23,7 +23,8 @@ async function makeFake(wav: string, text: string): Promise<Fake> {
 		req.on("data", (c) => chunks.push(c));
 		req.on("end", () => {
 			seen.push({ path: req.url ?? "", body: Buffer.concat(chunks) });
-			if (req.url === "/v1/audio/speech") res.writeHead(200, { "content-type": "audio/wav" }).end(Buffer.from(wav));
+			if (req.url === "/voices") res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
+			else if (req.url === "/v1/audio/speech") res.writeHead(200, { "content-type": "audio/wav" }).end(Buffer.from(wav));
 			else if (req.url === "/v1/audio/transcriptions") res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ text }));
 			else res.writeHead(404).end("{}");
 		});
@@ -37,7 +38,7 @@ let ttsFake: Fake;
 let sttFake: Fake;
 let bothFake: Fake;
 
-type App = { child: ChildProcess; ws: WebSocket; messages: Record<string, any>[]; voiceWs: WebSocket; voiceMessages: Record<string, any>[] };
+type App = { child: ChildProcess; ws: WebSocket; messages: Record<string, any>[]; voiceWs: WebSocket; voiceMessages: Record<string, any>[]; cookie: string; base: string };
 let app: App;
 
 async function startApp(port: number, audioEnv: { audioUrl?: string; ttsUrl?: string; sttUrl?: string; ttsEmotion?: string }): Promise<App> {
@@ -75,7 +76,7 @@ async function startApp(port: number, audioEnv: { audioUrl?: string; ttsUrl?: st
 	await new Promise<void>((resolve, reject) => { voiceWs.on("open", () => resolve()); voiceWs.on("error", reject); });
 	const voiceMessages: Record<string, any>[] = [];
 	voiceWs.on("message", (d) => voiceMessages.push(JSON.parse(String(d))));
-	return { child, ws, messages, voiceWs, voiceMessages };
+	return { child, ws, messages, voiceWs, voiceMessages, cookie, base };
 }
 
 // Waits for the next reply of the given type (buffered replies are removed as they are read).
@@ -269,3 +270,37 @@ test("clearing both addresses turns voice off with the per-service errors", asyn
 	app.voiceWs.send(JSON.stringify({ type: "voice.stt", turnId: 9, chatId: null, audio: Buffer.from("fake-webm-bytes").toString("base64"), mime: "audio/webm" }));
 	assert.equal((await waitFor(app.voiceMessages, "result")).error, "Speech-to-text is not set up (the STT voice server address is empty).");
 });
+test("voice cloning: the original-chatterbox model enrols an uploaded sample and speech sends voice: default", async () => {
+	ttsFake.seen.length = 0;
+	app.ws.send(JSON.stringify({ type: "audio-url", ttsUrl: ttsFake.url + "/", sttUrl: sttFake.url, ttsModel: "chatterbox" }));
+	assert.equal((await waitFor(app.messages, "settings")).ttsModel, "chatterbox");
+	await waitFor(app.messages, "voice");
+	const wavBytes = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WAVEfmt ")]);
+	const res = await fetch(`${app.base}/voice-sample`, { method: "POST", headers: { cookie: app.cookie, "x-file-name": encodeURIComponent("sample.wav") }, body: wavBytes });
+	const data = (await res.json()) as Record<string, any>;
+	assert.equal(res.status, 200, JSON.stringify(data));
+	assert.equal(data.ok, true, JSON.stringify(data));
+	assert.equal(data.enrolled, true, JSON.stringify(data));
+	const enrol = ttsFake.seen.find((x) => x.path === "/voices");
+	assert.ok(enrol, "the sample was enrolled on the TTS server");
+	const enrolText = enrol!.body.toString("latin1");
+	assert.match(enrolText, /name="name"\r\n\r\ndefault/);
+	assert.match(enrolText, /filename="sample\.wav"/);
+	ttsFake.seen.length = 0;
+	app.voiceWs.send(JSON.stringify({ type: "voice.tts", turnId: 91, chatId: null, text: "Hello clone." }));
+	const a = await waitFor(app.voiceMessages, "voice-audio");
+	assert.equal(Buffer.from(a.audio, "base64").toString(), ttsFake.wav);
+	const speech = ttsFake.seen.find((x) => x.path === "/v1/audio/speech");
+	assert.ok(speech, "speech reached the TTS server");
+	const sent = JSON.parse(speech!.body.toString("utf8")) as Record<string, unknown>;
+	assert.equal(sent.model, "chatterbox");
+	assert.equal(sent.voice, "default");
+	assert.equal(sent.input, "Hello clone.");
+	app.ws.send(JSON.stringify({ type: "audio-url", ttsUrl: ttsFake.url + "/", sttUrl: sttFake.url, ttsModel: "chatterbox" }));
+	const s2 = await waitFor(app.messages, "settings");
+	assert.equal(s2.hasTtsVoiceSample, true);
+	assert.equal(s2.ttsVoiceSample?.enrolled, true);
+	assert.equal(s2.ttsVoiceSample?.fileName, "sample.wav");
+	await waitFor(app.messages, "voice");
+});
+
