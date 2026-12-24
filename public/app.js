@@ -3687,7 +3687,7 @@ function ffUploadBlockReason() {
 	return "";
 }
 function ffFocusFolderButton() {
-	try { document.querySelector('[data-focus-key="more:' + CSS.escape(ffState.folder) + '"]')?.focus(); } catch { /* odd folder name: leave focus where it is */ }
+	try { (/** @type {HTMLElement | null} */ (document.querySelector('[data-focus-key="more:' + CSS.escape(ffState.folder) + ']')))?.focus(); } catch { /* odd folder name: leave focus where it is */ }
 }
 let ffLoadSeq = 0;
 async function loadFolderFiles() {
@@ -3699,7 +3699,7 @@ async function loadFolderFiles() {
 		if (seq !== ffLoadSeq) return;
 		if (!data.ok) throw new Error(data.error || "Could not load the folder.");
 		document.getElementById("ff-path").textContent = "/workspace/" + data.folder + (data.path ? "/" + data.path : "");
-		document.getElementById("ff-up").disabled = !data.path;
+		(/** @type {HTMLButtonElement} */ (document.getElementById("ff-up"))).disabled = !data.path;
 		const list = document.getElementById("ff-list");
 		const hadFocus = list.contains(document.activeElement);
 		list.replaceChildren();
@@ -3732,7 +3732,7 @@ async function loadFolderFiles() {
 			list.append(li);
 		}
 		ffSetStatus(data.entries.length === 1000 ? "1000+ item(s) (showing the first 1000)" : data.entries.length ? data.entries.length + " item(s)" : "This folder is empty.");
-		if (hadFocus) list.querySelector("button, a")?.focus();
+		if (hadFocus) (/** @type {HTMLElement | null} */ (list.querySelector("button, a")))?.focus();
 	} catch (e) {
 		if (seq !== ffLoadSeq) return;
 		ffSetStatus(e instanceof Error ? e.message : String(e));
@@ -3743,7 +3743,7 @@ document.getElementById("ff-up").onclick = () => { ffState.path = ffState.path.s
 document.getElementById("ff-upload").onclick = () => document.getElementById("ff-input").click();
 document.getElementById("ff-input").onchange = async (e) => {
 	const files = Array.from((/** @type {HTMLInputElement} */ (e.target)).files || []);
-	e.target.value = "";
+	(/** @type {HTMLInputElement} */ (e.target)).value = "";
 	if (!files.length) return;
 	const blocked = ffUploadBlockReason();
 	if (blocked) { ffSetStatus(blocked); return; }
