@@ -39,6 +39,8 @@ export type ProtectionConfig = {
 	compressKeepRecent?: number;
 	/** Opt-in: user turn-anchor messages stay verbatim and are carved out of folds. */
 	turnAligned?: boolean;
+	/** Opt-out (default on): graduated context enforcement (CONTEXT-ENFORCE). */
+	enforce?: boolean;
 };
 
 function keepRecentWindow(config?: ProtectionConfig): number {

@@ -13,6 +13,8 @@ export type BillionContextConfig = {
 	compressKeepRecent?: number;
 	/** Opt-in: user turn-anchor messages stay verbatim and are carved out of folds (P1b). */
 	turnAligned?: boolean;
+	/** Opt-out (default on): graduated context enforcement (CONTEXT-ENFORCE). False keeps nudges only. */
+	enforce?: boolean;
 };
 
 type BillionContextFile = Record<string, BillionContextConfig>;
@@ -42,6 +44,7 @@ export function normalizeBillionContextConfig(raw: unknown): BillionContextConfi
 		...(cleanToolNames(r.protectedLatestTools) ? { protectedLatestTools: cleanToolNames(r.protectedLatestTools) } : {}),
 		...(cleanKeepRecent(r.compressKeepRecent) !== undefined ? { compressKeepRecent: cleanKeepRecent(r.compressKeepRecent) } : {}),
 		...(typeof r.turnAligned === "boolean" ? { turnAligned: r.turnAligned } : {}),
+		...(typeof r.enforce === "boolean" ? { enforce: r.enforce } : {}),
 	};
 }
 
