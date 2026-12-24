@@ -1302,4 +1302,10 @@ agent_c (2026-12-24) — TTS-VOICE-CLONE lead orientation: 3 parallel researcher
 - Gates after fixes: targeted 14 files 194 = 193 pass / 0 fail / 1 skipped; full npm test 2437 = 2379 pass / 22 fail / 36 skipped = exact container baseline. New tests: CAS stale identity, basename sanitize, load-reject separators, case-insensitive turbo (voice + voice-view), speechEmotionTag cases, sidecar pins (tts network, HF_HOME/bake, librosa+numpy, payload guard); readaloud-unlock pin updated same-strength for the pendingSpeechVoiceKey reset in resetSocketState.
 - Next: one-commit (agent_c) named-files commit, PR/CI/merge pinned, claim release, closeout PR.
 
+## agent_c (2026-12-24) — TTS-VOICE-CLONE CLOSED: PR #662 merged, claim released
+
+- PR #662 merged 163f82d5e522b230dd47ac9425ec7b00b64cbea0 at pinned head 0a4b16d04ba4dd1a695ce2d8d3d9f11d5b3ead4c (CI test+compose-config success; merge and pinned head verified ancestors of origin/main). Two main merge-updates en route (NOTE-MARKER batch, RULES-RESTART closeout): docs keep-both in STATE, NOTES/PLAN auto-merged, code auto-merged; targeted re-run green on each merged tree (206 tests, then 217, then 158).
+- CI typecheck fixes after the first red runs: declare appState.pendingSpeechVoiceKey in public/state.js (Batch B had used it undeclared), copy the enrolment sample into an ArrayBuffer-backed Uint8Array for BlobPart (voice.ts), drop a duplicate MAX_AUDIO_BYTES import (server.ts), cast the sample-delete button to HTMLButtonElement (app.js). Local typecheck was run via a temporary /proc/self/exe symlink to the native tsc binary (this container has no /proc; symlink removed after each run).
+- Claim released: 01e5770c81017790e6bcb7f5accb74ab572ef9cf on origin/agent/shared-claims removed the TTS-VOICE-CLONE line (verified after fetch; DOC-SIZES agent_b kept); temp claims worktree removed. This closeout PR ticks PLAN and updates STATE. Merging deploys nothing; owner redeploys production by hand; prod 8787/8790 untouched. Sidecar first-build honesty (unverified build/smoke, unpinned chatterbox-tts) stands as recorded above.
+
 
