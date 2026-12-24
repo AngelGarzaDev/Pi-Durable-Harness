@@ -43,12 +43,12 @@ test("delegateReportInfo falls back to the anchored report prefix for older entr
 	assert.equal(delegateReportInfo({ data: { delegateReport: "nope" } }, "no prefix"), null);
 });
 
-test("delivered delegate reports render as a closed subagent row, not a user box; queued text clamps to one line", () => {
+test("delivered delegate reports render as a subagent row (expanded by default in Everything, OPEN-1), not a user box; queued text clamps to one line", () => {
 	const root = join(import.meta.dirname, "..");
 	const app = readFileSync(join(root, "public", "app.js"), "utf8");
 	assert.match(app, /delegateReportInfo\(entry, rawUserText\)/, "items() detects reports server-side-tagged first");
 	assert.match(app, /kind: "subagent", report/, "report items carry the subagent kind (gutter icon), never you");
-	assert.match(app, /subagent-report-row/, "builder renders the closed report row");
+	assert.match(app, /subagent-report-row/, "builder renders the report row (OPEN-1 flip: expanded by default in Everything, was closed)");
 	assert.match(app, /subagent-report-body/, "full report text stays in the expandable body");
 	assert.match(app, /body\.classList\.toggle\("queued-expanded"\)/, "queued card click expands the clamped line");
 	const css = readFileSync(join(root, "public", "app.css"), "utf8");

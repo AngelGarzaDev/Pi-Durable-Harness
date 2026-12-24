@@ -152,6 +152,48 @@ test("codemode active with a running nested tool: the detail names the nested to
 	assert.equal(workingToolDetail(liveDocs([slot("c1", "bash")], { nestedTools: nested }), bashEntries)?.text, "ls");
 });
 
+
+test("WORK-1: codemode with a running nested bash tool shows its raw command before the script", () => {
+	const script = "await tools.bash({command:\"ls\"})";
+	const entries = [assistantEntry(toolCall("c1", "codemode", { code: script }))];
+	const nested = [{ callId: "c1/c1", parentCallId: "c1", name: "bash", status: "running", arguments: { command: "ls -la /tmp" } }];
+	const detail = workingToolDetail(liveDocs([slot("c1", "codemode")], { nestedTools: nested }), entries);
+	assert.equal(detail?.text, `Running nested tool: bash\nls -la /tmp\n${JSON.stringify({ code: script }, null, 2)}`);
+});
+
+test("WORK-1: a running nested non-bash tool shows its pretty-JSON arguments before the script", () => {
+	const script = "await tools.read({path:\"a.txt\"})";
+	const entries = [assistantEntry(toolCall("c1", "codemode", { code: script }))];
+	const nested = [{ callId: "c1/c1", parentCallId: "c1", name: "read", status: "running", arguments: { path: "a.txt" } }];
+	const detail = workingToolDetail(liveDocs([slot("c1", "codemode")], { nestedTools: nested }), entries);
+	assert.equal(detail?.text, `Running nested tool: read\n${JSON.stringify({ path: "a.txt" }, null, 2)}\n${JSON.stringify({ code: script }, null, 2)}`);
+	// A bash nested call whose command is blank falls back to JSON, so the blank attempt is still visible.
+	const blank = [{ callId: "c1/c1", parentCallId: "c1", name: "bash", status: "running", arguments: { command: "  " } }];
+	const blankDetail = workingToolDetail(liveDocs([slot("c1", "codemode")], { nestedTools: blank }), entries);
+	assert.ok((blankDetail?.text ?? "").startsWith("Running nested tool: bash\n{\n  \"command\": \"  \"\n}"), "blank bash command shows as JSON");
+});
+
+test("WORK-1: a nested slot without usable object arguments keeps the exact name-only format", () => {
+	const script = "await tools.bash({command:\"ls\"})";
+	const entries = [assistantEntry(toolCall("c1", "codemode", { code: script }))];
+	const expected = `Running nested tool: bash\n${JSON.stringify({ code: script }, null, 2)}`;
+	for (const args of [undefined, null, "ls -la", ["ls"], 42]) {
+		const slotRow: Record<string, unknown> = { callId: "c1/c1", parentCallId: "c1", name: "bash", status: "running" };
+		if (args !== undefined) slotRow.arguments = args;
+		const detail = workingToolDetail(liveDocs([slot("c1", "codemode")], { nestedTools: [slotRow] }), entries);
+		assert.equal(detail?.text, expected, `arguments=${String(args)}`);
+	}
+});
+
+test("WORK-1: truncation cuts the script tail, never the nested command at the front", () => {
+	const entries = [assistantEntry(toolCall("c1", "codemode", { code: "x".repeat(6000) }))];
+	const nested = [{ callId: "c1/c1", parentCallId: "c1", name: "bash", status: "running", arguments: { command: "echo still-visible" } }];
+	const detail = workingToolDetail(liveDocs([slot("c1", "codemode")], { nestedTools: nested }), entries);
+	assert.equal(detail?.truncated, true);
+	assert.equal(Array.from(detail?.text ?? "").length, 4000);
+	assert.ok((detail?.text ?? "").startsWith("Running nested tool: bash\necho still-visible\n"), "nested command survives at the front");
+});
+
 test("wiring: both view sends carry workingDetail, and workingLabel is still sent", () => {
 	const server = readFileSync(new URL("../src/server.ts", import.meta.url), "utf8");
 	// Duplicated literal collapsed to single buildViewPayload (Arch C C2): each helper appears once, used by both sends.
