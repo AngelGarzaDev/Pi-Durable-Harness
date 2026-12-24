@@ -2,7 +2,7 @@
 
 Finished Nov-Dec 2026 sections and done cards are archived read-only in docs/agents/archive/PLAN-2026-11-and-12.md.
 
-## VOICE-MODE-FIXES [~] agent_c agent/c-voice-mode-fixes
+## VOICE-MODE-FIXES [x] agent_c agent/c-voice-mode-fixes — MERGED PR #687 (merge c2d480f2f4ffa10e331955e93216cda6b2f8f70a, pinned 93eb38fab777d7b0a9beb2d94debf6707efe04e2, CI green)
 
 Owner asks (verbatim): "2 things: 1. Let's automatically disable Keep Going while in Conversation (speaking) mode. 2. The TTS model is receiving some metadata so Im hearing like code before the actual output."
 
