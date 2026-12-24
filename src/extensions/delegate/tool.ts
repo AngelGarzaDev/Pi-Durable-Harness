@@ -43,8 +43,10 @@ export const DelegateCancelledSignal = defineSignal({ name: "delegate.cancelled"
 export function foregroundCancelKey(taskId: number | string): string {
 	return `fg:${taskId}`;
 }
-/** Inline answer cap (owner decision m00159): head plus a pointer to the full child transcript. */
-export const DELEGATE_MAX_ANSWER_CHARS = 12000;
+/** Inline answer cap (owner decision m00159): head plus a pointer to the full child transcript.
+ * Must stay below CCR_ELIDE_CHARS (billion-context elision, 12000) with room for the closing
+ * line, or every capped answer is elided to a placeholder (ANSWER-CAP). */
+export const DELEGATE_MAX_ANSWER_CHARS = 11500;
 export const DELEGATE_DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
 const SETTLED_KEY = "answered";
 
@@ -199,7 +201,7 @@ function textResult(text: string, isError: boolean, structuredOutput: { [key: st
 }
 
 /** Cap an answer for inline return, naming the child chat that holds the full text. */
-function capAnswer(answer: string, childId: number | string): string {
+export function capAnswer(answer: string, childId: number | string): string {
 	return answer.length > DELEGATE_MAX_ANSWER_CHARS
 		? `${answer.slice(0, DELEGATE_MAX_ANSWER_CHARS)}\n…[truncated ${answer.length - DELEGATE_MAX_ANSWER_CHARS} chars; full answer is in child chat ${childId}]`
 		: answer;

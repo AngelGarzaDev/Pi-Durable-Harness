@@ -7,6 +7,29 @@
 - How to run/test: in checkout `/workspace/durable-web-a/.worktrees/agent_c`: `node --import tsx --test tests/<file>.test.ts` targeted; `npm test` full (baseline 2375 = 2317 pass / 22 fail bwrap env / 36 skipped). Local typecheck panics without /proc — CI authoritative. Slots pi-durable-web-c:18789 / -c-2:18889 unused; prod 8787/8790 never touch.
 - Known failures: full suite 2437 = 2379 pass / 22 fail / 36 skipped — exact baseline container env fails. Targeted 14 files 194 = 193 pass / 0 fail / 1 skipped. Python/build of services/chatterbox unverified locally (no python in container); Dockerfile bakes weights at build by construction; chatterbox-tts unpinned pending first verified build (see NOTES correction entry).
 - Needs the user: nothing. (Optional later decision: probe the operator audio.cpp server for a non-turbo original entry — unverified; the bundled sidecar covers cloning regardless.)
+## agent_b (2026-12-24) — NOTE-MARKER CLOSED (PR #660 merged badafcbb81ce6f3d8a49e5ddb38201a3cb77d12b, pinned a600fbfeb3a3939f6598f8321e4504041a1f01fd, CI green; closeout in this PR)
+
+- Current task: CACHE card NOTE-MARKER (docs/agents/cards/CACHE.md lines 45-82; bug docs/bugs/note-takes-claude-cache-marker.md, severity medium — high on Claude). Build per card: new src/extensions/billion-context/cache-marker.ts moveCacheMarkerOffNotes (verbatim helper in card) plus a beforeProviderRequest hook beside beforeRequest in billion-context/nudge.ts (Claude only by construction: no cache_control marker, payload untouched). Test-first in new tests/cache-marker.test.ts.
+- In flight: none — reviewer APPROVE-WITH-NOTES recorded first in NOTES, lead fixes applied (malformed-element guards, test-fidelity repairs + 3 tests, Claude-only wording); full gate 2430=2372/22/36 exact baseline. Merged at pinned a600fbf (after one CI typecheck-fix push), CI green; closeout in this PR ticks PLAN and the bug Fixed-in. Next: release claim a44eefd line, then claim RULES-RESTART (final CACHE card).
+- How to run/test: in .worktrees/agent_b — targeted node --import tsx --test tests/cache-marker.test.ts plus bc-* suites; full npm test vs 22 known container baseline (2417 tests at ANSWER-CAP closeout). Typecheck CI-authoritative (no local tsc). Owner check after redeploy (Claude only): in a chat with a saved rule, CACHE-LOG cacheRead should grow each round instead of staying flat.
+- Known failures: none new (22 container-baseline fails only).
+- Needs the user: nothing new. Standing: merges deploy nothing, owner redeploys by hand; prod 8787/8790 untouched; DOC-SIZES archive debt stands (unchecked PLAN item, not bundled).
+
+## agent_b (2026-12-24) — ANSWER-CAP CLOSED (PR #658 merged 659fed03b70344b8c840aa5ccb057fd88ca251e8, pinned 45a9bcc3ab15a2e57acd60971bbd716d6b437623, CI green; closeout in this PR)
+
+- Current task: CACHE card ANSWER-CAP (docs/agents/cards/CACHE.md lines 39-44; bug docs/bugs/delegate-answer-hidden-by-elision.md, severity low). Build per card: DELEGATE_MAX_ANSWER_CHARS 12000 -> 11500 with a comment that it must stay below CCR_ELIDE_CHARS with room for the closing line. Test-first in tests/delegate-tool.test.ts (capAnswer + elideLargeToolResults: 15000 and 900000 char answers reach the parent as text, 11400 unchanged, constants-collision pin).
+- In flight: none — reviewer APPROVE-WITH-NOTES recorded first in NOTES, lead fixes applied (cap+100 collision pin, direct capAnswer import); full gate 2417=2359/22/36 exact baseline. Merged at pinned 45a9bcc, CI green; closeout in this PR ticks PLAN and the bug Fixed-in. Next: release claim a2b23c4 line, then claim NOTE-MARKER (RULES-RESTART last, its CHILD-SETTINGS dependency already merged).
+- How to run/test: in .worktrees/agent_b — targeted node --import tsx --test tests/delegate-tool.test.ts plus bc-* suites touching elision; full npm test vs 22 known container baseline (2416 tests at MCP-KEEP closeout). Typecheck CI-authoritative (no local tsc).
+- Known failures: none new (22 container-baseline fails only).
+- Needs the user: nothing new. Standing: merges deploy nothing, owner redeploys by hand; prod 8787/8790 untouched; DOC-SIZES archive debt stands (unchecked PLAN item, not bundled).
+
+## agent_b (2026-12-24) — MCP-KEEP CLOSED (PR #656 merged 4a3f5e30c6b725e68d795e4ec1d7ee921cb00637, pinned c5c9f142199b652d830e0c71dc5268ab361b67f6, CI green; closeout in this PR)
+
+- Current task: CACHE card MCP-KEEP (docs/agents/cards/CACHE.md lines 33-38; bug docs/bugs/mcp-restart-hides-tools.md, severity low). Build per card: mcp.ts stopOne(name, keepTools) skips the uninstall during a restart (startOne/startBuiltin pass true); uninstall live.extension in the catch blocks so a failed restart still removes the tools. Test-first in tests/mcp-restart.test.ts (startGate helper).
+- In flight: none — reviewer APPROVE-WITH-NOTES recorded first in NOTES, lead fixes applied (recovery test for LOW-2, bug Resolution with measured gate counts); full gate 2416=2358/22/36 exact baseline. Merged at pinned c5c9f14, CI green; closeout in this PR ticks PLAN and the bug Fixed-in. Next: release claim f016cc1 line, then claim ANSWER-CAP (NOTE-MARKER any order after; RULES-RESTART last).
+- How to run/test: in .worktrees/agent_b — targeted node --import tsx --test tests/mcp-restart.test.ts tests/mcp-http.test.ts tests/mcp-ws.test.ts tests/portal-mcp.test.ts; full npm test vs 22 known container baseline (2411 tests at CHILD-SETTINGS closeout). Typecheck CI-authoritative (no local tsc).
+- Known failures: none new (22 container-baseline fails only; several baseline fails are MCP/runner env tests).
+- Needs the user: nothing new. Standing: merges deploy nothing, owner redeploys by hand; prod 8787/8790 untouched; DOC-SIZES archive debt stands (unchecked PLAN item, not bundled).
 
 ## agent_b (2026-12-24) — CHILD-SETTINGS CLOSED (PR #654 merged e19345e0614a7c594b7874d97e04feec2befcec2, pinned 4e7a9e9377932922649245474209cc6b279cdec2, CI green; closeout in this PR)
 
