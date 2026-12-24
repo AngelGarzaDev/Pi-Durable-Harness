@@ -75,13 +75,13 @@ Split out by WF-2 (2026-12-19, agent_a) from the Consistency/Architecture umbrel
 
 - 2026-12-24 agent_b — Owner decision recorded: "Drop it" — PR8-FMT dropped (option c) on agent_b recommendation after two failed sweep measurements (493 files repo-wide; 342/391 narrowed src+tests; both post-sweep checks exit 1). No formatter sweep landed in either attempt; stop docs PR #676/#678 merged (fd98616). No third retry without a new owner tool/scope decision.
 
-## Billion-context context-limit resolver (BC-LIMIT) [~] agent_b agent/b-bc-limit
+## Billion-context context-limit resolver (BC-LIMIT) [x] agent_b agent/b-bc-limit
 
 Owner-owed fix from the 119%-context investigation (PR #689, merge f5d6fe2; planner verdict recorded in NOTES): this chat had no context limit because the in-memory contextLimits map is only written on the server applyChat non-child path (harness.ts:362, after the unknown-model throw at :360-361); reopened non-root chats are never re-applied, so the nudge gate (nudge.ts:548-552) stayed dead.
 
-- [~] agent_b agent/b-bc-limit BC-LIMIT resolve the context limit live at request time — Depends: PR #689 merged. Needs: settingsFor(id) (server.ts:246) always yields a numeric contextLimit for non-delegate chats; delegate children keep no-limit (taskOwned/subagentParents/budgetFor predicate as in applyChat server.ts:286-290).
+- [x] agent_b agent/b-bc-limit BC-LIMIT resolve the context limit live at request time — Depends: PR #689 merged. Needs: settingsFor(id) (server.ts:246) always yields a numeric contextLimit for non-delegate chats; delegate children keep no-limit (taskOwned/subagentParents/budgetFor predicate as in applyChat server.ts:286-290).
   - Build: synchronous contextLimitOf injected into openHarness (OpenHarnessOptions harness.ts:83-90); pre-harness holder in bootstrap.ts PreHarnessState (created in bootstrapPreHarness, BUG-19 pattern); server.ts passes a pre-only closure into the openHarness args and assigns the real resolver (settingsFor-based, child-excluded) after the ctx literal, before applyChat(root) (server.ts:448) and harness.resume() (:452); extension getter = resolver ?? map (harness.ts:161); seed liveConversations in openChat beside watchConversations.set (server.ts:~1632) for the enforcement fallback (nudge.ts:578-586). Failing-first tests/context-limit-resolver.test.ts (getter composition + faux-harness nudge behavioral per tests/bc-search-nudge.test.ts:99-125 + source pins per tests/bootstrap.test.ts:36-46). No schema/CLI/WS change.
-  - Acceptance: new test fails before, passes after; full gate npm test vs container baseline 23 fail / 39 skipped (exit 1 expected, counts exact); CI typecheck+test green on pinned head; independent reviewer verdict recorded first in NOTES.md.
+  - Acceptance: new test fails before, passes after; full gate npm test vs container baseline 23 fail / 39 skipped (exit 1 expected, counts exact); CI typecheck+test green on pinned head; independent reviewer verdict recorded first in NOTES.md. Done: PR #691 merged 4c13a5b97eba2d65dfcb2a7c8be0dde3f3ec3eae (impl fc99544, reviewer fixes fa015d1, pinned 7d408ec4aa858fc7c64d22221a1f9f66c8dfc44d, CI test+compose-config green).
 
 ## Billion-context BC-P2 defer items [ ]
 
