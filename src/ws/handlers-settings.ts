@@ -169,6 +169,12 @@ export const handleKeepGoing: WsHandler<"settings.keep-going"> = async (ctx, soc
 	const patch: { on?: boolean; maxContinues?: number | null } = {};
 	if (msg.on !== undefined) patch.on = msg.on === true;
 	if (msg.maxContinues !== undefined) patch.maxContinues = msg.maxContinues === null ? null : clampMaxContinues(msg.maxContinues);
+	if (msg.voiceHold !== undefined) {
+		// In-memory per-chat hold, owned by this socket: no subagent refusal (the persisted switch below still refuses).
+		const target = typeof msg.conversationId === "number" && Number.isInteger(msg.conversationId) && msg.conversationId > 0 ? msg.conversationId : socket.active.id;
+		ctx.keepGoing.setVoiceHold(target, msg.voiceHold === true, socket);
+		if (msg.on === undefined && msg.maxContinues === undefined) return sendResult(socket, true, {});
+	}
 	if (isSubagentChat(ctx, socket.active.id)) return sendResult(socket, false, { error: "This chat is a subagent: its keep-going switch is read from the parent chat, so this toggle does not apply. Fork this chat to change it." });
 	const next = ctx.keepGoing.update(socket.active.id, patch);
 	await socket.applyChat(socket.active, socket.active.id);

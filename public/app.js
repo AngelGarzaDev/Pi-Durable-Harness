@@ -3091,6 +3091,7 @@ conversation = createConversation({
 	retirePendingSpeech: player.retirePendingSpeech,
 	startListening: capture.startListening,
 	onBargeInReset: () => { bargeIn?.reset(); },
+	onConversationExit: () => setVoiceKeepGoingHold(false),
 });
 const { voiceOn, setVoiceMsg, consumeRetiredSpeech, maybeReadAloud, refreshConvoBtn, exitConversation, settleConversation, armConvoThinkingGrace } = conversation;
 const { stopSpeech, unlockAudio, invalidateSpeechSequence, finishVoiceWait, handleSpeechAudio } = player;
@@ -3182,6 +3183,14 @@ function copyButton(text) {
 	};
 	return b;
 }
+function setVoiceKeepGoingHold(on) {
+	const chatId = on ? appState.openId : appState.convoKeepGoingChatId;
+	if (on) appState.convoKeepGoingChatId = chatId;
+	if (chatId == null) return;
+	const sent = sendMsg({ type: "settings.keep-going", voiceHold: on, conversationId: chatId });
+	if (!on) appState.convoKeepGoingChatId = null;
+	else if (sent === false) { appState.convoKeepGoingChatId = null; exitConversation(); }
+}
 convoBtn.onclick = async () => {
 	if (appState.micStop) { exitConversation("Conversation stopped: the current recording was discarded."); return; }
 	if (appState.convoStarting) { appState.convoGen++; return; } // a click during the permission prompt cancels the pending entry
@@ -3204,8 +3213,10 @@ convoBtn.onclick = async () => {
 		return;
 	}
 	unlockAudio();
-	const started = await startListening();
+	let started = false;
+	try { started = await startListening(); } catch { started = false; }
 	if (!started) { appState.convoOn = false; appState.convoPhase = "off"; refreshConvoBtn(); }
+	else if (appState.convoOn) setVoiceKeepGoingHold(true);
 };
 // File uploads. The server saves each file under a safe name and returns its path in the workspace.
 // A whole folder is limited by its total size, not its file count. Files are still sent one request each.

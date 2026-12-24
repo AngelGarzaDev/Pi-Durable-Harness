@@ -2,6 +2,22 @@
 
 Finished Nov-Dec 2026 sections and done cards are archived read-only in docs/agents/archive/PLAN-2026-11-and-12.md.
 
+## VOICE-MODE-FIXES [~] agent_c agent/c-voice-mode-fixes
+
+Owner asks (verbatim): "2 things: 1. Let's automatically disable Keep Going while in Conversation (speaking) mode. 2. The TTS model is receiving some metadata so Im hearing like code before the actual output."
+
+### Card 1: Keep Going hold while in Conversation mode
+- Depends on: nothing.
+- Needs: nothing (design decided by lead, recorded in NOTES).
+- Build: in-memory server-side voice hold on KeepGoingSettings (`effectiveOn` = persisted switch AND not held); hook + turn-limit watcher gate on `effectiveOn`; `settings.keep-going` protocol gains optional `voiceHold`/`conversationId`; handler sets/clears the hold for an explicit chat (subagent chats rejected as today); client sets the hold on Conversation-mode entry and releases it in `exitConversation` for the captured chat id; socket close clears the hold. Files: src/agent/keep-going-hook.ts, src/agent/turn-limit.ts, shared/protocol.ts, src/ws/handlers-settings.ts, src/server.ts, public/state.js, public/app.js, public/voice/conversation.js.
+- Acceptance: unit test for hold semantics (persisted switch/view unchanged while held); turn-limit fake gains `effectiveOn`; conversation-mode pins for entry/exit wiring; targeted suites + typecheck + full suite at baseline.
+
+### Card 2: speech cleaner drops code/metadata before TTS
+- Depends on: nothing (independent of Card 1).
+- Needs: nothing.
+- Build: client `cleanForSpeech` (public/views/voice-view.js) drops fenced code entirely including unclosed fences (no spoken placeholder), keeps link text but drops destinations, drops bare URLs and HTML tags; then existing mark strip + whitespace collapse. Emotion-tag behaviour unchanged.
+- Acceptance: voice-view tests (closed fence gone with no placeholder, unclosed fence dropped, link text only, bare URL gone, HTML gone); targeted suites green.
+
 ## (found while working) STEER-OUTLINE: remove dashed outline from steered transcript boxes [x] agent_b agent/b-steer-outline — MERGED PR #685 (merge 5a81e2f778e0b486fef41e0b921cfb03b0064a3c, pinned 917e06a416e565424eae50636fa01491728ff984, CI green)
 
 Owner report 2026-12-24, verbatim: "When I do a steer the box appears with a an outline. The outline is made of broken/checkered lines. It's not consistent with the rest of the theme. Remove that outline." Build: remove the `.entry > .kind-steer` outline rule in `public/app.css` (line598 at investigation: `outline: 1px dashed var(--k-steer); outline-offset: 2px;`) — the broken/checkered dashed outline. Keep the inner solid body border (:465) and fold dashed styles (:436/:439) untouched. Update `tests/kind-tags.test.ts:90` pin from asserting the outline exists to asserting its absence. Acceptance: targeted kind-tags+align-fix green; full gate vs 23/39; independent reviewer; PR + pinned CI green + merge + closeout tick.

@@ -71,7 +71,7 @@ export type ClientMessage =
 	// Rename one workspace folder: the directory moves on the runner and every saved setting follows. Reversible, so no re-auth.
 	| { type: "folder.rename"; folder: string; newFolder: string } & RequestMeta
 	| { type: "settings.review"; on?: boolean; reviewerModel?: string; reviewerProvider?: string } & RequestMeta
-	| { type: "settings.keep-going"; on?: boolean; maxContinues?: number | null } & RequestMeta
+	| { type: "settings.keep-going"; on?: boolean; maxContinues?: number | null; voiceHold?: boolean; conversationId?: number } & RequestMeta
 	| { type: "settings.billion-context"; on?: boolean; protectedTools?: string[]; protectedLatestTools?: string[]; compressKeepRecent?: number; turnAligned?: boolean } & RequestMeta
 	| { type: "settings.delegates"; on?: boolean } & RequestMeta
 	// Per-chat model override: provider + modelId, or empty/missing modelId to inherit the default (workspace, then global).

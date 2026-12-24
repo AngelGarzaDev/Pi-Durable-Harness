@@ -4,7 +4,11 @@ import assert from "node:assert/strict";
 import { applyEmotionTag, autoReadStep, cleanForSpeech, EMOTION_TAGS, encodeWav, speechCacheKey, speechVoiceKey, speechEmotionTag, splitSpeechChunks, stripEmotionTags, vadStep, VAD_RMS_THRESHOLD, VAD_ARM_MS, VAD_SILENCE_MS, VAD_POLL_MS } from "../public/views/voice-view.js";
 
 test("cleanForSpeech drops code blocks and markdown marks", () => {
-	assert.equal(cleanForSpeech("Run **this**:\n```bash\nrm -rf /\n```\n- `ok`  # Title"), "Run this: code omitted - ok Title");
+	assert.equal(cleanForSpeech("Run **this**:\n```bash\nrm -rf /\n```\n- `ok`  # Title"), "Run this: - ok Title");
+assert.equal(cleanForSpeech("Say hi\n```js\nsecret()\nmore"), "Say hi");
+assert.equal(cleanForSpeech("See [the docs](https://x.dev/a) now"), "See the docs now");
+assert.equal(cleanForSpeech("Go https://x.dev/a today"), "Go today");
+assert.equal(cleanForSpeech("A <b>bold</b> move"), "A bold move");
 	assert.equal(cleanForSpeech(undefined as unknown as string), "");
 });
 
@@ -267,4 +271,9 @@ test("encodeWav writes a 16 kHz mono 16-bit WAV with clamped samples", async () 
 	assert.equal(b.readInt16LE(46), 32767);
 	assert.equal(b.readInt16LE(48), -32768);
 	assert.equal(b.readInt16LE(50), 32767, "clamped");
+assert.equal(cleanForSpeech("See <https://x.dev/a> now"), "See now");
+assert.equal(cleanForSpeech("a < b and c > d"), "a < b and c d");
+assert.equal(cleanForSpeech("[text][1]\n[1]: https://x.dev/a"), "text");
+assert.equal(cleanForSpeech("[docs](https://x.dev/a_(b)) now"), "docs now");
+
 });

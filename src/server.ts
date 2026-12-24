@@ -1802,6 +1802,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 	socket.on("close", async () => {
 		clearInterval(heartbeat);
 		leaveChat(joined, socket);
+		keepGoing.clearVoiceHoldForOwner(socket);
 		try {
 			if (joined !== undefined) await sharedChatWatches.release(joined, socket);
 		} catch (error) {
