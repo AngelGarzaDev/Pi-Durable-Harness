@@ -45,7 +45,7 @@ test("the unlock bar has the token form, the state line and the message line", (
 test("every control that needs the app token sits inside a gated fieldset", () => {
 	const blocks = gatedBlocks().join("\n");
 	const gated = [
-		"ttsurl", "stturl", "ttsEmotion", "ttsmodel", "ttssamplefile", "ttssampleupload", "ttssampledelete", // voice server addresses (audio-url: ttsUrl/sttUrl/ttsEmotion/ttsModel + voice sample)
+		"ttsurl", "stturl", "ttsEmotion", "ttsmodel", "ttspick", "ttsmodelhint", "ttssamplefile", "ttssampleupload", "ttssampledelete", // voice server addresses (audio-url: ttsUrl/sttUrl/ttsEmotion/ttsModel + voice sample)
 		"voicekeys", "voicelabel", // Home Assistant keys (api-key-create, api-key-revoke)
 		"keyinput", "keyclear", // AI key (auth-set, auth-clear)
 		"gitremoteurl", // GitHub remote (git-remote)

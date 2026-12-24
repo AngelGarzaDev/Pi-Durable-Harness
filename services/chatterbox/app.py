@@ -32,6 +32,7 @@ HOST = os.environ.get("HOST", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "8000"))
 VOICES_DIR = os.environ.get("VOICES_DIR", "/voices")
 DEVICE = os.environ.get("CHATTERBOX_DEVICE", "cpu")
+MODEL_NAME = os.environ.get("CHATTERBOX_MODEL_NAME", "chatterbox")
 SAMPLE_RATE = 24000
 MAX_BODY_BYTES = 16 * 1024 * 1024
 MAX_CHARS = 280
@@ -265,6 +266,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/health":
                 self.send_json(200, {"ok": True, "modelLoaded": _model is not None})
+            elif path == "/v1/models":
+                self.send_json(200, {"object": "list", "data": [{"id": MODEL_NAME, "object": "model", "owned_by": "pi-durable-web"}]})
             elif path == "/voices":
                 self.send_json(200, {"voices": list_voices()})
             else:
