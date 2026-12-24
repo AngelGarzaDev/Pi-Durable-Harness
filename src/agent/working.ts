@@ -10,7 +10,8 @@ type LiveDoc = {
 	// pi.live.nestedTools (pi-durable LiveState): slots of calls a running tool made through
 	// executeTool(), in creation order. A codemode script's calls land here, with parentCallId
 	// linking a nested slot to the top-level call that made it.
-	nestedTools?: Array<{ name?: unknown; status?: unknown; callId?: unknown; parentCallId?: unknown }> | null;
+	// NestedToolSlot.arguments is the call's own arguments (JsonObject), set when the slot is created.
+	nestedTools?: Array<{ name?: unknown; status?: unknown; callId?: unknown; parentCallId?: unknown; arguments?: unknown }> | null;
 	compactions?: unknown[] | null;
 };
 
@@ -102,6 +103,22 @@ const DETAIL_MAX_CODE_POINTS = 4000;
 /** The tool call in progress, with the command or arguments the model asked for in it (not necessarily what ran). */
 export type WorkingDetail = { callId: string; name: string; status: string; text: string; truncated: boolean };
 
+/**
+ * A running nested call's own arguments as display text: a bash command raw, anything else pretty JSON.
+ * Null when the slot carries no usable object arguments — the caller then keeps the name-only format.
+ */
+function nestedArgumentsText(nested: NonNullable<LiveDoc["nestedTools"]>[number]): string | null {
+	const args: unknown = nested.arguments;
+	if (!args || typeof args !== "object" || Array.isArray(args)) return null;
+	const command = (args as { command?: unknown }).command;
+	if (nested.name === "bash" && typeof command === "string" && command.trim()) return command;
+	try {
+		return JSON.stringify(args, null, 2);
+	} catch {
+		return null;
+	}
+}
+
 type ToolCallBlock = { type?: unknown; id?: unknown; name?: unknown; arguments?: unknown; argumentsError?: unknown };
 
 /**
@@ -160,7 +177,13 @@ export function workingToolDetail(
 		text = JSON.stringify(args ?? {}, null, 2);
 	}
 	const nested = runningNestedTool(doc, tool);
-	if (nested && typeof nested.name === "string") text = `Running nested tool: ${nested.name}\n${text}`;
+	if (nested && typeof nested.name === "string") {
+		// The nested call's own arguments come first (EVERYTHING-OPEN WORK-1): what is executing
+		// right now, ahead of the whole codemode script, so the 4,000-code-point cut below
+		// trims the script tail before it can ever reach the nested action.
+		const nestedArgs = nestedArgumentsText(nested);
+		text = nestedArgs ? `Running nested tool: ${nested.name}\n${nestedArgs}\n${text}` : `Running nested tool: ${nested.name}\n${text}`;
+	}
 
 	const points = Array.from(text);
 	const truncated = points.length > DETAIL_MAX_CODE_POINTS;
