@@ -1216,6 +1216,7 @@ function applyShowFilter(chatId) {
 	showFilterChatId = chatId;
 	showFilterMode = readShowMode(localStorage, chatId);
 	appState.workingDetailOpen = boxesExpandedByDefault(showFilterMode); // WORKMIN: stored mode default
+	renderWorkingDetail();
 	paintShowFilter();
 }
 function setShowFilter(mode) {
