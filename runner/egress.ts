@@ -261,6 +261,7 @@ export function egressServer(opts: EgressOptions = {}): Server {
 	const fixedAllow = opts.allow ?? parseAllowCidrs(opts.allowCidrs);
 	// allowRef (the GUI file poller's holder in the egress service) is consulted per request so
 	// saved ranges take effect without a restart; without it the boot-time list above decides.
+	// Established CONNECT tunnels are not severed when ranges shrink; revocation binds new connections.
 	const currentAllow = () => (opts.allowRef ? opts.allowRef.current : fixedAllow);
 	const server = createServer((req, res) => {
 		void handlePlain(req, res, opts, currentAllow());

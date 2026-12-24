@@ -20,6 +20,7 @@ import { messageThreadsEnabled, withMessageThreadsSetting, withToolChangeThinkin
 import { WORKSPACE_ROOT } from "../folders/chat-folder.js";
 import { checkSettings, compactionFor, defaultSettings, isThinkingLevel, loadGitRemote, loadSettings, migrateLegacyDefaultContextLimit, providerOf, PROVIDER_IDS, registeredCustomProviderIdsList, type ChatSettings, type ModelInfo } from "../chats/settings.js";
 import { egressAllowFilePath, writeEgressAllowFile } from "../lib/egress-allow-file.js";
+import { parseAllowCidrs } from "../../shared/egress-allow.js";
 import { CustomProviderStore, compileCustomProvider } from "../providers/custom-providers.js";
 import { readApiKey, readOptionalApiKey, readOptionalKey, readRunnerToken } from "../lib/config.js";
 import { ReviewSettings, reviewExtension } from "./review.js";
@@ -244,14 +245,27 @@ export async function openHarness(options: OpenHarnessOptions) {
 	// any other saved value is kept as the deliberate choice it is.
 	if (saved && savedInfo && !checkSettings(saved, savedInfo)) settings = migrateLegacyDefaultContextLimit({ ...saved, provider: providerOf(saved) }, savedInfo);
 	// LAN-GUI boot sync: when a GUI value was saved, republish it to the egress allow file so a
-	// fresh or emptied volume converges back to the saved ranges at startup.
-	if (settings.lanAllowCidrs !== undefined) {
-		const allowPath = egressAllowFilePath();
-		if (allowPath) {
-			try {
-				writeEgressAllowFile(allowPath, settings.lanAllowCidrs);
-			} catch (error) {
-				console.error("LAN allow file boot sync failed: " + (error instanceof Error ? error.message : String(error)));
+	// fresh or emptied volume converges back to the saved ranges at startup. Decoupled from the
+	// whole-settings validity above: the saved lanAllowCidrs is used whenever it parses, even if
+	// an unrelated saved field made the fallback default win (a stale file would otherwise stay
+	// authoritative while the GUI shows the default). A write failure is logged; egress then boots
+	// from its env default until the next successful boot sync or GUI save.
+	const savedLanAllow = saved?.lanAllowCidrs;
+	if (savedLanAllow !== undefined) {
+		let lanAllowOk = true;
+		try {
+			parseAllowCidrs(savedLanAllow);
+		} catch {
+			lanAllowOk = false;
+		}
+		if (lanAllowOk) {
+			const allowPath = egressAllowFilePath();
+			if (allowPath) {
+				try {
+					writeEgressAllowFile(allowPath, savedLanAllow);
+				} catch (error) {
+					console.error("LAN allow file boot sync failed: " + (error instanceof Error ? error.message : String(error)));
+				}
 			}
 		}
 	}

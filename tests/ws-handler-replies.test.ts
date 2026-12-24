@@ -7,7 +7,7 @@
 // JSON path a directory (the atomic write then throws on rename) or by a throwing fake backend.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AppContext } from "../src/app-context.ts";
@@ -714,6 +714,48 @@ test("ws-replies settings.set: persist happens before apply (the file already ho
 	assert.equal(ctx.settings.modelId, "m1");
 	assert.equal(sent.length, 1, "the settings payload is sent once");
 });
+
+test("ws-replies settings.set LAN-GUI: a save failure restores the previous allow file", async () => {
+	const sent: ServerMessage[] = [];
+	const dataDir = tempDir("pdw-reply-lan-save-");
+	mkdirSync(join(dataDir, "settings.json")); // the atomic save throws on rename onto a directory
+	const allowDir = tempDir("pdw-reply-lan-allow-");
+	const allowPath = join(allowDir, "allow.txt");
+	writeFileSync(allowPath, "10.0.0.0/8\n");
+	const prevEnv = process.env.EGRESS_ALLOW_FILE;
+	process.env.EGRESS_ALLOW_FILE = allowPath;
+	let applyCalls = 0;
+	const old = { provider: "anthropic", modelId: "old-model", thinkingLevel: "off", contextLimit: 50000, maxTurns: 10, lanAllowCidrs: "10.0.0.0/8" };
+	const ctx = {
+		config: { dataDir },
+		models: { getModel: (_provider: string, id: string) => ({ id, name: "Model One", contextWindow: 200000 }) },
+		settings: { ...old },
+	} as unknown as AppContext;
+	const socket = {
+		providerOfMsg: (v: unknown) => (typeof v === "string" ? v : undefined),
+		applyToAll: async () => {
+			applyCalls++;
+		},
+		settingsPayload: () => ({ type: "settings", settings: {}, models: {}, contextWindow: 1, gitRemoteUrl: "", ttsUrl: "", sttUrl: "", ttsEmotion: "", version: "t", gitSha: "t" }),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	const captured = captureConsoleError();
+	try {
+		await assert.rejects(
+			handleSettings(ctx, socket, { type: "settings.set", provider: "anthropic", modelId: "m1", thinkingLevel: "off", contextLimit: 100000, maxTurns: 50, lanAllowCidrs: "192.168.0.0/16" }),
+			"the save error propagates to the router, which answers with the generic failure",
+		);
+	} finally {
+		captured.restore();
+		if (prevEnv === undefined) delete process.env.EGRESS_ALLOW_FILE;
+		else process.env.EGRESS_ALLOW_FILE = prevEnv;
+	}
+	assert.equal(readFileSync(allowPath, "utf8"), "10.0.0.0/8\n", "the allow file is restored to the pre-save ranges, so egress matches the unsaved settings");
+	assert.equal(applyCalls, 0, "no chat has the unsaved settings applied");
+	assert.deepEqual(ctx.settings, old, "ctx.settings is unchanged");
+	assert.deepEqual(sent, [], "no success payload is sent");
+});
+
 
 test("ws-replies settings.chat-instructions: a save failure leaves the live map untouched and applies nothing", async () => {
 	const sent: ServerMessage[] = [];

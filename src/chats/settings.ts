@@ -130,6 +130,15 @@ export function checkSettings(s: ChatSettings, info: ModelInfo): string | undefi
 	return undefined;
 }
 
+/** The lanAllowCidrs a settings.set save should store: the trimmed GUI string, or the current
+ * value when the frame carries none. A never-saved setting (undefined) stays undefined while the
+ * GUI field is blank, so an unrelated Apply cannot silently replace the EGRESS_ALLOW_CIDRS env
+ * default with saved-empty; clearing takes effect once ranges were saved before. */
+export function resolveLanAllowSave(incoming: unknown, current: string | undefined): string | undefined {
+	const value = typeof incoming === "string" ? incoming.trim() : current;
+	return current === undefined && value === "" ? undefined : value;
+}
+
 // Pi Durable compaction policy for these settings. reserveTokens is what it reads as "room kept free".
 export function compactionFor(s: ChatSettings, info: ModelInfo) {
 	return {
