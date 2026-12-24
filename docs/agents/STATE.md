@@ -1,9 +1,9 @@
 # STATE
 
-## agent_b (2026-12-24) — MCP-KEEP in flight (branch agent/b-mcp-keep, claimed f016cc1 on origin/agent/shared-claims)
+## agent_b (2026-12-24) — MCP-KEEP CLOSED (PR #656 merged 4a3f5e30c6b725e68d795e4ec1d7ee921cb00637, pinned c5c9f142199b652d830e0c71dc5268ab361b67f6, CI green; closeout in this PR)
 
 - Current task: CACHE card MCP-KEEP (docs/agents/cards/CACHE.md lines 33-38; bug docs/bugs/mcp-restart-hides-tools.md, severity low). Build per card: mcp.ts stopOne(name, keepTools) skips the uninstall during a restart (startOne/startBuiltin pass true); uninstall live.extension in the catch blocks so a failed restart still removes the tools. Test-first in tests/mcp-restart.test.ts (startGate helper).
-- In flight: none — reviewer APPROVE-WITH-NOTES recorded first in NOTES, lead fixes applied (recovery test for LOW-2, bug Resolution with measured gate counts); full gate 2416=2358/22/36 exact baseline. Next: commit fixes+docs, push agent/b-mcp-keep, PR, pinned CI green, merge, closeout (tick PLAN MCP-KEEP, bug Fixed-in PR, STATE CLOSED), release claim f016cc1; then ANSWER-CAP, NOTE-MARKER (any order), RULES-RESTART last.
+- In flight: none — reviewer APPROVE-WITH-NOTES recorded first in NOTES, lead fixes applied (recovery test for LOW-2, bug Resolution with measured gate counts); full gate 2416=2358/22/36 exact baseline. Merged at pinned c5c9f14, CI green; closeout in this PR ticks PLAN and the bug Fixed-in. Next: release claim f016cc1 line, then claim ANSWER-CAP (NOTE-MARKER any order after; RULES-RESTART last).
 - How to run/test: in .worktrees/agent_b — targeted node --import tsx --test tests/mcp-restart.test.ts tests/mcp-http.test.ts tests/mcp-ws.test.ts tests/portal-mcp.test.ts; full npm test vs 22 known container baseline (2411 tests at CHILD-SETTINGS closeout). Typecheck CI-authoritative (no local tsc).
 - Known failures: none new (22 container-baseline fails only; several baseline fails are MCP/runner env tests).
 - Needs the user: nothing new. Standing: merges deploy nothing, owner redeploys by hand; prod 8787/8790 untouched; DOC-SIZES archive debt stands (unchecked PLAN item, not bundled).

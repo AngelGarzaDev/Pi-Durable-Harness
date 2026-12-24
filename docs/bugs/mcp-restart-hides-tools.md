@@ -1,10 +1,10 @@
 # Bug: An MCP restart hides the server tools for one request
 
-- **Status:** fixed 2026-12-24 on branch agent/b-mcp-keep — verified by the MCP-KEEP tests in tests/mcp-restart.test.ts (5 new) and acceptance suites mcp-restart + mcp-http + mcp-ws + portal-mcp 37/37; full npm test 2416 = 2358 pass / 22 fail / 36 skipped exact baseline; PR number recorded at closeout
+- **Status:** fixed 2026-12-24 — merged in PR #656 (merge 4a3f5e30c6b725e68d795e4ec1d7ee921cb00637, pinned head c5c9f142199b652d830e0c71dc5268ab361b67f6; CI test+compose-config success). Verified by the MCP-KEEP tests in tests/mcp-restart.test.ts (5 new), acceptance suites 37/37, and full npm test 2416 = 2358/22/36 exact baseline.
 - **Reported:** 2026-12-24 by agent_b (CACHE card MCP-KEEP checked at main 69ab368e on 2026-12-23, docs/agents/cards/CACHE.md)
 - **Severity:** low — one request per restart loses the MCP tools from its prompt and pays full price; no wrong results, and the next request re-caches.
 - **Area:** src/integrations/mcp.ts (startOne, startBuiltin, stopOne); runner idle-stop behavior in runner/mcp.ts
-- **Fixed in:** branch agent/b-mcp-keep
+- **Fixed in:** PR #656 (merge 4a3f5e30c6b725e68d795e4ec1d7ee921cb00637)
 
 ## Symptom
 
@@ -34,4 +34,4 @@ Calls made with an old tool during the restart still join the restart through re
 
 ## Resolution
 
-- 2026-12-24 — fixed on branch agent/b-mcp-keep (merged PR number recorded here at closeout). Independent reviewer verdict APPROVE-WITH-NOTES (recorded first in docs/agents/NOTES.md, 2026-12-24). Lead decisions: LOW-2 recovery test added; LOW-1 (kept-listed HTTP tools error during a reconnect) accepted as card-prescribed — the retry join is stdio-only, which covers all production builtins (runner:true) and mcp.json stdio servers, with no wrong results; LOW-3 waitFor nit accepted as pre-existing. Full gate 2416 = 2358/22/36 exact baseline.
+- 2026-12-24 — merged in PR #656 (merge 4a3f5e30c6b725e68d795e4ec1d7ee921cb00637, pinned head c5c9f142199b652d830e0c71dc5268ab361b67f6, CI test+compose-config success; merge and pinned head verified ancestors of origin/main). Independent reviewer verdict APPROVE-WITH-NOTES (recorded first in docs/agents/NOTES.md, 2026-12-24). Lead decisions: LOW-2 recovery test added; LOW-1 (kept-listed HTTP tools error during a reconnect) accepted as card-prescribed — the retry join is stdio-only, which covers all production builtins (runner:true) and mcp.json stdio servers, with no wrong results; LOW-3 waitFor nit accepted as pre-existing. Full gate 2416 = 2358/22/36 exact baseline.
