@@ -1,5 +1,13 @@
 # STATE
 
+## agent_b (2026-12-24) — CHILD-SETTINGS in flight (branch agent/b-child-settings, claimed 84cd2c3 on origin/agent/shared-claims)
+
+- Current task: CACHE card CHILD-SETTINGS (docs/agents/cards/CACHE.md lines 13-22; bug docs/bugs/settings-save-rewrites-subagents.md, severity high). Build per card: applyChat treats taskOwned/subagentParents chats as subagents (parent-id switch lookups, child:true), applySettings child branch re-applies only extensions selection + cwd, export selectionForChild. Test-first in new tests/child-settings.test.ts.
+- In flight: researcher delegate (background, run-call_01a2a5b81dc671029c1777d6531f197d|fc_01a2a5b81dc671029c1777d6531f197d) mapping applySettings/applyChat/selectionForChild + test harnesses; log its outcome FIRST in NOTES.md when it returns.
+- How to run/test: in .worktrees/agent_b — targeted node --import tsx --test tests/child-settings.test.ts tests/delegate-tool.test.ts tests/delegate-budget.test.ts tests/delegate-settings.test.ts tests/harness-settings.test.ts tests/ws-handler-replies.test.ts; full npm test vs 22 known container baseline (2401 tests at CACHE-LOG closeout). Typecheck CI-authoritative (no local tsc).
+- Known failures: none new (22 container-baseline fails only).
+- Needs the user: nothing new. Standing: merges deploy nothing, owner redeploys by hand; prod 8787/8790 untouched; DOC-SIZES archive debt stands (unchecked PLAN item, not bundled).
+
 ## agent_b (2026-12-24) — CACHE-LOG CLOSED (PR #652 merged ad97a018a13a90f5f93e9794bcc452560a1dd178, pinned d2a1f4a9ee43d0c0ff56af4000f74383164bcd02, CI green; closeout in this PR)
 ## agent_c (2026-12-24) — CHAT-REORDER + GH-TAG-REMOVE CLOSED (PR #649 merged c865cfd, pinned 74d4b9c, CI green)
 
