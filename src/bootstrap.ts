@@ -1,6 +1,7 @@
 // Arch F5-1 (docs/agents/PLAN.md) — pre-harness bootstrap extraction. Everything here must be fully
-// constructed before server.ts calls openHarness: harness.resume() fires DURING openHarness, and
-// the delegate onChildCreated wiring can run then too, so the closures passed to openHarness
+// constructed before server.ts calls openHarness: harness resume fires in server.ts after
+// applyChat(root) (RULES-RESTART step 3), and the delegate onChildCreated wiring can run then
+// too, so the closures passed to openHarness
 // (folderOf/scopeOf/browserOf/registerChildFolder in server.ts) read these objects while
 // openHarness is still on the stack (BUG-19). This module must never import src/server.ts.
 import { readAccessToken } from "./http/auth.js";
@@ -74,8 +75,8 @@ export async function bootstrapPreHarness(config: Config): Promise<PreHarnessSta
 	openSecretStore(config.dataDir, config.masterKeyFile);
 	const accessToken = readAccessToken(config.tokenFile);
 	// Chat folders and workspace configs are loaded here, before openHarness (BUG-19): the harness closures
-	// passed in below (folder/scope/internet/delegate) read them, and openHarness may resume chats — which can
-	// run tools — before it returns, so they must not be in the temporal dead zone at that point.
+	// passed in below (folder/scope/internet/delegate) read them, and resumed chats in server.ts (after applyChat(root)) can
+	// run tools at startup, so they must not be in the temporal dead zone at that point.
 	// Arch B3b/B4c: open (and migrate) the shared chat-state backend before any settings class is
 	// constructed AND before migrateFolderlessChats below (Option B ordering) — migrateChatState must
 	// run before any DB write (load-bearing), folder-migration then persists its final folder map
@@ -172,8 +173,8 @@ export async function bootstrapPreHarness(config: Config): Promise<PreHarnessSta
 		}
 	}
 	// Delegate child -> {role,parentId} for the child-chat banner (Card 4E). Loaded before openHarness
-	// (like chatFolders, BUG-19) because the child-created closure below can run while openHarness
-	// resumes chats; the role is the spawn spec's agent, recorded alongside the folder registration.
+	// (like chatFolders, BUG-19) because the child-created closure below can run while
+	// server.ts resumes chats after applyChat(root); the role is the spawn spec's agent, recorded alongside the folder registration.
 	const subagentParents: SubagentParents = loadSubagentParents(config.dataDir, backend);
 	const reviews = new ReviewSettings(config.dataDir, backend);
 	const thinking = new ThinkingSettings(config.dataDir, backend);
@@ -187,7 +188,7 @@ export async function bootstrapPreHarness(config: Config): Promise<PreHarnessSta
 	// Conversation index (Arch C C1): filled once at the startup-prune site below and kept
 	// current at the creation seams, so chatList() never rescans the harness. Declared BEFORE
 	// openHarness like the settings above, because the registerChildFolder closure can fire
-	// while openHarness resumes chats (TDZ otherwise). Fill replaces its contents wholesale.
+	// while server.ts resumes chats after applyChat(root) (TDZ otherwise). Fill replaces its contents wholesale.
 	const conversationIndex = new ConversationIndex();
 	const harnessSettings: HarnessSettings = { reviews, thinking, keepGoing, billionContext, delegates, explicitStops };
 	return { config, accessToken, backend, pendingFolderNotice, chatFolders, workspaceConfigs, subagentParents, reviews, thinking, keepGoing, billionContext, delegates, explicitStops, conversationIndex, harnessSettings };
