@@ -642,6 +642,7 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 .chat-time { flex: 0 0 auto; margin-left: .35rem; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
 .folder-working-spinner { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; margin-left: .45rem; border-radius: var(--r-round); border: 2px solid var(--line); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
 .folder-attention-dot { flex: 0 0 auto; display: inline-block; width: .5rem; height: .5rem; margin-left: .45rem; border-radius: var(--r-round); background: var(--attn); border: 2px solid var(--attn); animation: pdw-pulse 1.2s ease-in-out infinite; }
+.folder-unread-dot { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; margin-left: .45rem; border-radius: var(--r-round); background: var(--accent); border: 2px solid var(--accent); }
 /* Reduced-motion overrides MUST follow every base animation rule at equal specificity (cascade order is load-bearing — see docs/frontend.md). They sat before the marker bases above until 2026-12-18, so 4 of 6 lost. Working spinners are exempt since 2026-12-19 (SPIN1, owner bug report: a static ring read as not working — the spin is the progress signal itself, so it keeps rotating under reduced motion). The blinking attention dots below still stop. */
 @media (prefers-reduced-motion: reduce) { .chat-attention-dot, .folder-attention-dot { animation: none; } }
 @media (prefers-reduced-motion: reduce) { #transcript { scroll-behavior: auto; } }

@@ -1,11 +1,11 @@
 # STATE
 
-## agent_b (2026-12-24) - ASK-VIEW CLOSED (PR #707 merged 11144e3d60ee0caf7f04b5a3446c95c878764655, pinned dfc353336095e27961f3688589ec15481befff87, CI green; closeout in this PR)
-- Done: agent question and answer now appear as boxes in Everything and Conversation. ask_user call/result are keyless kind 'question' content boxes (previously kind work with a key, buffered into the collapsed work run hidden in Conversation); errored/no-answer ask stays kind error (Problems visible, label answer (error)); offered options appended to the question box. Impl 6941cce, reviewer fixes b9df243; independent reviewer REQUEST-CHANGES recorded in NOTES; gate 2561=2499/23/39 baseline exact; NOTES rule-10 archive NOTES-2026-12j (dfc3533) in PR #707.
+## agent_b (2026-12-24) - FOLDER-UNREAD CLOSED (PR #713 merged 327e25f4aea9ca5d67b1a8340418230cf33e4872, pinned e165fc8289bd6d16f29ac964eccacc4b727f77df, CI green; closeout in this PR)
+- Done: collapsed folder rows show an unread dot (one per unread chat, precedence attention > working > unread) via folderActivityChats unread fallthrough (working-view.js), app.js passes unreadById, .folder-unread-dot. Impl 55b16fc; reviewer APPROVE-WITH-NOTES recorded in NOTES, fixes e165fc8 (unreadLabelFor own-property hardening, failed-tier scope comment, edge pins). PLAN archive PLAN-2026-12d (ab0c1da) in PR. Gate 2577=2515/23/39 baseline exact.
 - Next: nothing claimable unattended; voice U1 owner live legs + BC-P2 owner specs remain.
-- How to run: targeted npx tsx --test tests/kind-tags.test.ts tests/show-filter.test.ts tests/ask.test.ts; full npm test vs 23/39 (codemode timeout 900000); typecheck CI-authoritative.
+- How to run: targeted npx tsx --test tests/working-view.test.ts tests/sidebar-ui.test.ts tests/css-tokens.test.ts; full npm test vs 23/39 (codemode timeout 900000); typecheck CI-authoritative.
 - Known failures: container baseline 23/39 only.
-- Needs the user: hand redeploy (merges deploy nothing) then visual check - ask a question, answer it, both boxes visible in Conversation and Everything; standing owed rename/WORKMIN visuals, BC nudge on reopened chat, EVERYTHING-OPEN visual, NOTE-MARKER cacheRead (docker logs <app> | grep cache-drop), FOLDER-FILES visual, L1/B1 QA, U1 legs or waiver, BC-P2 specs.
+- Needs the user: hand redeploy (merges deploy nothing) then visual check - unread chat in collapsed folder shows dot, expands to find it; standing owed ask/rename/WORKMIN visuals, BC nudge on reopened chat, EVERYTHING-OPEN visual, NOTE-MARKER cacheRead (docker logs <app> | grep cache-drop), FOLDER-FILES visual, L1/B1 QA, U1 legs or waiver, BC-P2 specs.
 
 ## agent_a — ASK-BOX-THEME in flight; PI-ROAM pilot awaiting inputs (2026-12-24)
 
