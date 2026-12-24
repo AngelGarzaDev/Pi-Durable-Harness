@@ -45,7 +45,7 @@ export function makeUsageLogHandler(log: (line: string) => void = (line) => cons
 	const lastByChat = new Map<string, { model: string; prompt: number; at: number }>();
 	return (message: unknown, api: { readonly conversationId?: unknown; readonly now?: unknown }) => {
 		const chat =
-			api?.conversationId === undefined || api?.conversationId === null
+			api?.conversationId === undefined || api?.conversationId === null || api?.conversationId === ""
 				? "unknown"
 				: String(api.conversationId);
 		if (!isRecord(message) || !isRecord(message.usage)) return;
@@ -64,9 +64,13 @@ export function makeUsageLogHandler(log: (line: string) => void = (line) => cons
 		if (prev && prev.model !== model) drop = " cache-drop=model-changed";
 		else if (prev && prev.prompt >= 4096 && cacheRead * 2 < prev.prompt) drop = " cache-drop=yes";
 		const hit = Math.round((cacheRead / prompt) * 100);
-		log(
-			"provider-usage chat=" + clean(chat) + " model=" + model + " input=" + input + " cacheRead=" + cacheRead + " cacheWrite=" + cacheWrite + " output=" + output + " hit=" + hit + "% cost=" + costText(usage) + " gap=" + gap + drop,
-		);
 		lastByChat.set(chat, { model, prompt, at });
+		try {
+			log(
+				"provider-usage chat=" + clean(chat) + " model=" + model + " input=" + input + " cacheRead=" + cacheRead + " cacheWrite=" + cacheWrite + " output=" + output + " hit=" + hit + "% cost=" + costText(usage) + " gap=" + gap + drop,
+			);
+		} catch {
+			// A throwing log sink must not lose the state update above or break the answer.
+		}
 	};
 }

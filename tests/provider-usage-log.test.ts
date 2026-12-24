@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { makeUsageLogHandler } from '../src/extensions/provider-request-log/usage.ts';
+import { PROVIDER_REQUEST_LOG_EXTENSION, providerRequestLogExtension } from '../src/extensions/provider-request-log/extension.ts';
 
 // CACHE-LOG (docs/agents/cards/CACHE.md): one provider-usage line per model answer, with
 // cache-drop detection against the same chat's previous answer. Fakes only; no pi packages.
@@ -129,4 +130,58 @@ test('wiring: the extension registers afterResponse beside beforeProviderRequest
 	const ext = readFileSync(new URL('../src/extensions/provider-request-log/extension.ts', import.meta.url), 'utf8');
 	assert.ok(ext.includes('afterResponse: makeUsageLogHandler()'), 'afterResponse hook wired');
 	assert.ok(ext.includes('beforeProviderRequest: makeProviderRequestLogHandler()'), 'existing request hook unchanged');
+});
+
+test('a throwing log sink never throws and does not lose the state update', () => {
+	const lines: string[] = [];
+	let calls = 0;
+	const handler = makeUsageLogHandler((l) => {
+		calls++;
+		if (calls === 1) throw new Error('sink fail');
+		lines.push(l);
+	});
+	handler(msg({ usage: use(100, 5000) }), api(5, 100000) as never, undefined as never);
+	handler(msg({ usage: use(5100, 0) }), api(5, 110000) as never, undefined as never);
+	assert.equal(lines.length, 1);
+	assert.ok(lines[0].includes('cache-drop=yes'), lines[0]);
+});
+
+test('an empty conversation id logs chat=unknown', () => {
+	const { lines, handler } = collect();
+	handler(msg(), api('', 1000) as never, undefined as never);
+	assert.ok(lines[0].startsWith('provider-usage chat=unknown '), lines[0]);
+});
+
+test('a throwing or non-finite api.now falls back to the wall clock', () => {
+	const { lines, handler } = collect();
+	const throwingApi = { conversationId: 7, now: () => { throw new Error('no clock'); } };
+	handler(msg(), throwingApi as never, undefined as never);
+	handler(msg(), { conversationId: 7, now: () => Number.NaN } as never, undefined as never);
+	assert.equal(lines.length, 2);
+	assert.ok(lines[0].includes('gap=first'), lines[0]);
+	assert.match(lines[1], /gap=\d+s$/);
+});
+
+test('cost edges: present zero formats as 0.00000 and a huge total uses String form', () => {
+	const { lines, handler } = collect();
+	handler(msg({ usage: use(10, 20, 0, 10, { total: 0 }) }), api(1, 1000) as never, undefined as never);
+	handler(msg({ usage: use(10, 20, 0, 10, { total: 1e21 }) }), api(1, 2000) as never, undefined as never);
+	assert.ok(lines[0].includes('cost=0.00000'), lines[0]);
+	assert.ok(lines[1].includes('cost=1e+21'), lines[1]);
+});
+
+test('provider-only and model-only messages log the single present value', () => {
+	const { lines, handler } = collect();
+	handler({ provider: 'meta', usage: use(10, 20) }, api(2, 1000) as never, undefined as never);
+	handler({ model: 'llama', usage: use(10, 20) }, api(2, 2000) as never, undefined as never);
+	assert.ok(lines[0].includes('model=meta '), lines[0]);
+	assert.ok(lines[1].includes('model=llama '), lines[1]);
+});
+
+test('wiring: the extension object exposes afterResponse as a function', () => {
+	const ext = providerRequestLogExtension();
+	assert.equal(ext.name, PROVIDER_REQUEST_LOG_EXTENSION);
+	const handlers = (ext.hooks?.[0]?.handlers ?? {}) as Record<string, unknown>;
+	assert.equal(typeof handlers.afterResponse, 'function');
+	assert.equal(typeof handlers.beforeProviderRequest, 'function');
 });
