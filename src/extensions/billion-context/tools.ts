@@ -20,6 +20,14 @@ import type { Message } from "@earendil-works/pi-ai";
  *  cycle; `nudge.ts` re-exports both (existing imports unchanged). */
 export const GENTLE_AT = 0.8;
 export const EMERGENCY_AT = 0.9;
+/** Graduated context enforcement (CONTEXT-ENFORCE): at this fraction of the chat limit (anchored
+ *  estimate only) the offered tools shrink to the fold set until a successful fold brings the
+ *  estimate to ENFORCE_TARGET_AT; clearing the trigger (>= ENFORCE_AT) down to the target frees at
+ *  least ENFORCE_FREED_MIN. See nudge.ts evaluateEnforcement. */
+export const ENFORCE_AT = 0.95;
+export const ENFORCE_TARGET_AT = 0.85;
+export const ENFORCE_GRACE_ATTEMPTS = 3;
+export const ENFORCE_FREED_MIN = 0.1;
 
 export const COMPRESS_TOOL_NAME = "compress";
 export const DECOMPRESS_TOOL_NAME = "decompress";

@@ -15,9 +15,10 @@ import type { Message } from "@earendil-works/pi-ai";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { assignEntryRefs, validRefRange } from "./refs.js";
 import { FOLD_KIND } from "./folds.js";
-import { activeFolds as transcriptActiveFolds, statusOf, approxEntryTokens, approxTokensOf, EMERGENCY_AT, GENTLE_AT, type ProtectionResolver } from "./tools.js";
+import { activeFolds as transcriptActiveFolds, statusOf, approxEntryTokens, approxTokensOf, EMERGENCY_AT, GENTLE_AT, ENFORCE_AT, ENFORCE_TARGET_AT, ENFORCE_GRACE_ATTEMPTS, ENFORCE_FREED_MIN, COMPRESS_TOOL_NAME, DECOMPRESS_TOOL_NAME, ACP_STATUS_TOOL_NAME, ACP_RULE_TOOL_NAME, type ProtectionResolver } from "./tools.js";
+import { SEARCH_TOOL_NAME, RETRIEVE_TOOL_NAME } from "./search.js";
 
-export { EMERGENCY_AT, GENTLE_AT }; // owned by tools.ts (acp_status reports them); re-exported for existing importers
+export { EMERGENCY_AT, GENTLE_AT, ENFORCE_AT, ENFORCE_TARGET_AT, ENFORCE_GRACE_ATTEMPTS, ENFORCE_FREED_MIN }; // owned by tools.ts (acp_status reports them); re-exported for existing importers
 import { formatRulesForPrompt, rulesState } from "./rules.js";
 import { moveCacheMarkerOffNotes } from "./cache-marker.js";
 
@@ -378,12 +379,123 @@ export function dropUnpairedToolResults(messages: readonly Message[]): Message[]
 	return out;
 }
 
-export function billionContextHooks(contextLimit: (conversationId: number) => number | undefined, resolveProtection?: ProtectionResolver) {
+// --- Graduated context enforcement (CONTEXT-ENFORCE) ---
+// At ENFORCE_AT of the chat limit (anchored estimate only, like the nudge) the offered tools shrink
+// to the fold set. Enforcement clears only at ENFORCE_TARGET_AT (hysteresis; trigger-to-target
+// frees >= ENFORCE_FREED_MIN). Fold attempts are counted from FOLD_KIND entries committed after the
+// trigger. At ENFORCE_GRACE_ATTEMPTS the harness fallback (upstream compaction) is requested once;
+// at twice that the chat is in the stopped state (still restricted, notation says so each request).
+export type EnforceFallbackDetail = { ratio: number; limit: number; attempts: number; estTokens: number; stopped: boolean };
+export type EnforceOptions = { onEnforceFallback?: (conversationId: number, context: Context, detail: EnforceFallbackDetail) => Promise<boolean> | boolean | void };
+export type EnforceState = { triggerRatio: number; triggerEntryCount: number; fallbackRequested: boolean; stopped: boolean };
+export type EnforceEvaluation = { next: EnforceState | undefined; restricted: boolean; triggerFallback: boolean; justTriggered: boolean; cleared: boolean; stoppedNow: boolean };
+export const FOLD_TOOLSET: readonly string[] = [COMPRESS_TOOL_NAME, DECOMPRESS_TOOL_NAME, ACP_STATUS_TOOL_NAME, ACP_RULE_TOOL_NAME, SEARCH_TOOL_NAME, RETRIEVE_TOOL_NAME];
+const FOLD_TOOLSET_SET = new Set<string>(FOLD_TOOLSET);
+export function toolNameOf(tool: unknown): string | undefined {
+	if (!tool || typeof tool !== "object") return undefined;
+	const t = tool as { name?: unknown; function?: { name?: unknown } };
+	if (typeof t.name === "string") return t.name;
+	if (t.function && typeof t.function.name === "string") return t.function.name;
+	return undefined;
+}
+/** Keep only fold-set tools, across Anthropic {name} and OpenAI {function:{name}} tool shapes. */
+export function filterToolsToFoldSet(tools: unknown[]): unknown[] {
+	return tools.filter((t) => { const name = toolNameOf(t); return name !== undefined && FOLD_TOOLSET_SET.has(name); });
+}
+export type PayloadFilterResult = { payload: any; droppedUnknown: number };
+/** Shape-driven restricted-mode payload filtering (reviewer HIGH2): handles Anthropic {name}, OpenAI
+ *  {function:{name}}, Google {functionDeclarations:[{name}]} wrappers and Bedrock
+ *  {toolConfig:{tools:[{toolSpec:{name}}]}} without branching on the provider api id. Entries with no
+ *  extractable name are dropped (fail closed) and counted in droppedUnknown for the bc-enforce log. */
+export function filterPayloadTools(payloadIn: any): PayloadFilterResult {
+	if (!payloadIn || typeof payloadIn !== "object") return { payload: payloadIn, droppedUnknown: 0 };
+	let droppedUnknown = 0;
+	let payload = payloadIn;
+	const keepNamed = (name: unknown): boolean => {
+		if (typeof name !== "string") { droppedUnknown++; return false; }
+		return FOLD_TOOLSET_SET.has(name);
+	};
+	if (Array.isArray(payload.tools)) {
+		let changed = false;
+		const mapped = payload.tools.map((t: any) => {
+			if (t && typeof t === "object" && Array.isArray(t.functionDeclarations)) {
+				const kept = t.functionDeclarations.filter((d: any) => keepNamed(toolNameOf(d)));
+				if (kept.length !== t.functionDeclarations.length) changed = true;
+				return kept === t.functionDeclarations ? t : { ...t, functionDeclarations: kept };
+			}
+			return t;
+		});
+		const tools = mapped.filter((t: any) => {
+			if (t && typeof t === "object" && Array.isArray(t.functionDeclarations)) return t.functionDeclarations.length > 0;
+			const keep = keepNamed(toolNameOf(t));
+			if (!keep) changed = true;
+			return keep;
+		});
+		if (changed) payload = { ...payload, tools };
+	}
+	const tc = payload.toolConfig;
+	if (tc && Array.isArray(tc.tools)) {
+		const kept = tc.tools.filter((t: any) => keepNamed(t?.toolSpec?.name));
+		if (kept.length !== tc.tools.length) payload = { ...payload, toolConfig: { ...tc, tools: kept } };
+	}
+	return { payload, droppedUnknown };
+}
+export function countFoldAttempts(entries: readonly EntryRecord[], fromIndex: number): number {
+	// Outcome-blind (like folds.ts occurrence aging): count compress toolCall blocks since the trigger,
+	// successful or not, so repeated failed compress calls still advance grace/fallback/stop. A successful
+	// call also commits bc.fold entries, but counting toolCalls only avoids double-counting it.
+	const seen = new Set<string>();
+	let n = 0;
+	for (let i = Math.max(0, fromIndex); i < entries.length; i++) {
+		const model = (entries[i] as unknown as { model?: unknown }).model;
+		if (!Array.isArray(model)) continue;
+		for (const m of model as Array<{ content?: unknown }>) {
+			if (!Array.isArray(m?.content)) continue;
+			for (const b of m.content as Array<{ type?: unknown; name?: unknown; id?: unknown }>) {
+				if (b?.type === "toolCall" && b.name === COMPRESS_TOOL_NAME) {
+					const key = typeof b.id === "string" && b.id ? b.id : "i" + i + ":" + n;
+					if (!seen.has(key)) { seen.add(key); n++; }
+				}
+			}
+		}
+	}
+	return n;
+}
+export function evaluateEnforcement(prev: EnforceState | undefined, input: { ratio: number; anchored: boolean; attempts: number; entryCount: number; disabled: boolean }): EnforceEvaluation {
+	const base = { triggerFallback: false, justTriggered: false, cleared: false, stoppedNow: false };
+	if (input.disabled) return { ...base, next: undefined, restricted: false, cleared: prev !== undefined };
+	// Post-fold anchor lag (reviewer): a committed fold's fresh timestamp can leave the first post-fold
+	// estimate unanchored; attempts>0 (a compress call since the trigger) lets an at-target ratio clear.
+	if (prev && input.ratio <= ENFORCE_TARGET_AT && (input.anchored || input.attempts > 0)) return { ...base, next: undefined, restricted: false, cleared: true };
+	if (!prev) {
+		if (input.anchored && input.ratio >= ENFORCE_AT) return { ...base, next: { triggerRatio: input.ratio, triggerEntryCount: input.entryCount, fallbackRequested: false, stopped: false }, restricted: true, justTriggered: true };
+		return { ...base, next: undefined, restricted: false };
+	}
+	let next: EnforceState = prev;
+	let triggerFallback = false;
+	let stoppedNow = false;
+	if (input.attempts >= ENFORCE_GRACE_ATTEMPTS && !prev.fallbackRequested) { next = { ...next, fallbackRequested: true }; triggerFallback = true; }
+	if (input.attempts >= 2 * ENFORCE_GRACE_ATTEMPTS && next.fallbackRequested && input.ratio > ENFORCE_TARGET_AT) { stoppedNow = !prev.stopped; next = { ...next, stopped: true }; }
+	return { next, restricted: true, triggerFallback, justTriggered: false, cleared: false, stoppedNow };
+}
+export function enforcementNote(input: { estTokens: number; limit: number; attempts: number; stopped: boolean }): string {
+	const target = Math.round(ENFORCE_TARGET_AT * input.limit);
+	const toFree = Math.max(0, input.estTokens - target);
+	const pct = Math.round(ENFORCE_TARGET_AT * 100);
+	if (input.stopped) return "CONTEXT ENFORCEMENT \u2014 WORK STOPPED: only the folding tools are available. The context is at ~" + input.estTokens + " of " + input.limit + " tokens; fold older ranges until it is at or below " + target + " (~" + pct + "%), freeing at least " + toFree + " tokens. Fold attempts used: " + input.attempts + ". Checkpoint writes and other tools are unavailable until enforcement clears.";
+	const graceLeft = Math.max(0, ENFORCE_GRACE_ATTEMPTS - input.attempts);
+	const stopLeft = Math.max(0, 2 * ENFORCE_GRACE_ATTEMPTS - input.attempts);
+	return "CONTEXT ENFORCEMENT: only the folding tools are available until the context is at or below " + target + " (~" + pct + "%) of the " + input.limit + "-token limit (now ~" + input.estTokens + "; free at least " + toFree + " tokens). Fold attempts used: " + input.attempts + " (" + graceLeft + " left before the harness compacts for you; " + stopLeft + " left before work stops). Compress finished ranges with ONE well-planned compress call, preserving instructions verbatim, decisions, ids, paths and open threads. Checkpoint writes and other tools are unavailable until enforcement clears.";
+}
+export function billionContextHooks(contextLimit: (conversationId: number) => number | undefined, resolveProtection?: ProtectionResolver, options: EnforceOptions = {}) {
 	// Nudge-decision diagnostics (docs/bugs/billion-context-nudge-not-delivered.md): last logged
 	// band:decision per chat, in this closure (one hooks install per process). Logged only on
 	// change (plus once per chat for no-limit), so a long session emits a handful of `bc-nudge`
 	// lines instead of one per request — enough to distinguish never-due from due-but-undelivered.
 	const lastNudgeLog = new Map<number, string>();
+	// CONTEXT-ENFORCE per-chat enforcement state (one hooks install per process, keyed by chat id).
+	// In-memory only: a restart re-triggers at >=95% but resets attempt/deadline counters (accepted).
+	const enforceStates = new Map<number, EnforceState>();
 	const logNudgeDecision = (chatId: number, band: string, decision: string, estTokens: number | undefined, limit: number | undefined, anchored: boolean | undefined) => {
 		const key = `${band}:${decision}:${limit ?? "none"}:${anchored ?? "unknown"}`;
 		if (lastNudgeLog.get(chatId) === key) return;
@@ -398,9 +510,21 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 			// before the note (cache-marker.ts). Bodies without cache_control are returned
 			// untouched, so default Muse/OpenAI requests do not change; Anthropic-format
 			// cache_control under another API (e.g. OpenRouter Claude completions) gets the same move.
-			beforeProviderRequest: ({ payload }) => {
-				const next = moveCacheMarkerOffNotes(payload);
-				return next === undefined ? undefined : { payload: next };
+			beforeProviderRequest: (request, api) => {
+				const payloadIn: any = request.payload;
+				let payload: any = payloadIn;
+				const next = moveCacheMarkerOffNotes(payloadIn);
+				if (next !== undefined) payload = next;
+				const chatId = Number(api.conversationId);
+				const chatLimit = contextLimit(chatId);
+				if (resolveProtection?.(chatId)?.enforce === false || chatLimit === undefined || !(chatLimit > 0)) enforceStates.delete(chatId);
+				const st = enforceStates.get(chatId);
+				if (st && payload && typeof payload === "object") {
+					const res = filterPayloadTools(payload);
+					if (res.payload !== payload) payload = res.payload;
+					if (res.droppedUnknown > 0) console.log("bc-enforce chat=" + chatId + " event=filter-unknown-shape dropped=" + res.droppedUnknown + " api=" + String((request as any).model?.api ?? "unknown"));
+				}
+				return payload === payloadIn ? undefined : { payload };
 			},
 			beforeRequest: async (request, api, context) => {
 				const parts: string[] = [];
@@ -422,7 +546,7 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 				if (rules.length) parts.push(formatRulesForPrompt(rules));
 				const chatId = Number(api.conversationId);
 				const limit = contextLimit(chatId);
-				if (limit === undefined || !(limit > 0)) logNudgeDecision(chatId, "no-limit", "disabled", undefined, undefined, undefined);
+				if (limit === undefined || !(limit > 0)) { enforceStates.delete(chatId); logNudgeDecision(chatId, "no-limit", "disabled", undefined, undefined, undefined); }
 				if (limit !== undefined && limit > 0) {
 					const estPre = anchoredEstimate(prepared);
 					prepared = emergencyTruncate(prepared, entries, limit);
@@ -441,7 +565,27 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 					// an unconditional 85-90% override flip-flopped pending-dominant chats).
 					const sug = st?.suggestedFold;
 					const suggestion = sug ? (sug.kind === "consolidate" ? `consolidate ${sug.foldCount} folds ${sug.startRef}–${sug.endRef} (~${sug.approxTokens} summary tokens)` : `${sug.startRef}–${sug.endRef} (${sug.entries} entries, ~${sug.approxTokens} tokens)`) : undefined;
-					const text = nudgeText(est.tokens, limit, { anchored: est.anchored, sinceFoldTokens, growthFloorTokens: Math.max(2000, Math.round(limit * 0.02)), lastFoldAdequate: st ? !st.stall : undefined, suggestion });
+					const enforceDisabled = resolveProtection?.(chatId)?.enforce === false;
+					const prevEnforce = enforceDisabled ? undefined : enforceStates.get(chatId);
+					const attemptsNow = prevEnforce ? countFoldAttempts(entries, prevEnforce.triggerEntryCount) : 0;
+					const ev = evaluateEnforcement(prevEnforce, { ratio: ratioPre, anchored: est.anchored, attempts: attemptsNow, entryCount: entries.length, disabled: enforceDisabled });
+					if (ev.next) enforceStates.set(chatId, ev.next);
+					else enforceStates.delete(chatId);
+					if (ev.justTriggered || ev.cleared || ev.stoppedNow) console.log("bc-enforce chat=" + chatId + " event=" + (ev.justTriggered ? "triggered" : ev.cleared ? "cleared" : "stopped") + " ratio=" + ratioPre.toFixed(3) + " attempts=" + attemptsNow + " estTokens=" + est.tokens + " limit=" + limit);
+					if (ev.triggerFallback) {
+						console.log("bc-enforce chat=" + chatId + " event=fallback ratio=" + ratioPre.toFixed(3) + " attempts=" + attemptsNow + " estTokens=" + est.tokens + " limit=" + limit);
+						try {
+							const ok = await options.onEnforceFallback?.(chatId, context, { ratio: ratioPre, limit, attempts: attemptsNow, estTokens: est.tokens, stopped: ev.next?.stopped ?? false });
+							if (ok === false) {
+								if (ev.next) enforceStates.set(chatId, { ...ev.next, fallbackRequested: false });
+								console.log("bc-enforce chat=" + chatId + " event=fallback-failed attempts=" + attemptsNow + " error=no-conversation-handle");
+							}
+						} catch (err) {
+							if (ev.next) enforceStates.set(chatId, { ...ev.next, fallbackRequested: false });
+							console.log("bc-enforce chat=" + chatId + " event=fallback-failed attempts=" + attemptsNow + " error=" + (err instanceof Error ? err.message : String(err)));
+						}
+					}
+					const text = ev.restricted ? enforcementNote({ estTokens: est.tokens, limit, attempts: attemptsNow, stopped: ev.next?.stopped ?? false }) : nudgeText(est.tokens, limit, { anchored: est.anchored, sinceFoldTokens, growthFloorTokens: Math.max(2000, Math.round(limit * 0.02)), lastFoldAdequate: st ? !st.stall : undefined, suggestion });
 					{
 						const ratio = est.tokens / limit;
 						const band = ratio >= EMERGENCY_AT ? "emergency" : ratio >= GENTLE_AT ? "gentle" : "below";
