@@ -2062,13 +2062,6 @@ function renderChats(chats, granted, pinned, chatOrder) {
 					h.setAttribute("aria-label", (folderLabelText(group.folder) ?? "") + ", " + label);
 					h.append(dot);
 				}
-				if (appState.lastGranted.includes(group.folder)) {
-					const badge = document.createElement("span");
-					badge.className = "grant-badge";
-					badge.textContent = " GitHub";
-					badge.title = "This folder can use the GitHub token (git push, GitHub read). Change it under Secrets.";
-					h.append(badge);
-				}
 				h.title = "/workspace/" + group.folder + " · " + group.chats.length + " chat(s)";
 				h.onclick = () => {
 					if (searching) return; // during a search every group renders expanded; toggling collapse now would invisibly change the persisted set
