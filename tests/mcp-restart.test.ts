@@ -430,3 +430,99 @@ test("a wedged in-flight start cannot hang stopAll (joinRestart bound)", async (
 		assert.equal(registry.snapshot().tools().find((x) => x.tool.name === "mcp__web__web_search"), undefined, "tools uninstalled");
 	} finally { await fake.close(); }
 });
+
+// MCP-KEEP: while a server restarts, its already-installed tools stay listed (same names,
+// descriptions and order) so other chats preparing a request keep their prompt and cache;
+// a restart that then fails must remove them again (catch-path uninstall by name).
+const toolSigs = (registry: ReturnType<typeof createRegistry>) => registry.snapshot().tools().map((x) => ({ name: x.tool.name, description: x.tool.description }));
+
+test("MCP-KEEP: builtin tools stay listed during a gated restart, two calls during it succeed", async () => {
+	const h = await setupWeb();
+	try {
+		const before = toolSigs(h.registry);
+		assert.ok(before.some((t) => t.name === "mcp__web__web_search"), "precondition: web tool listed");
+		h.state.running = false;
+		const release = holdStart(h.state);
+		const first = h.tool.execute({ query: "x" }, {} as any);
+		const second = h.tool.execute({ query: "y" }, {} as any);
+		await waitFor(() => h.state.starts === 2, "held restart start");
+		assert.deepEqual(toolSigs(h.registry), before, "tools stay listed unchanged during the restart");
+		release();
+		const results = await Promise.all([first, second]);
+		for (const r of results) assert.equal(r.isError, false, resultText(r));
+		assert.deepEqual(toolSigs(h.registry), before, "tools unchanged after the restart");
+		assert.equal(h.state.starts, 2, "boot + one coalesced restart for both calls");
+	} finally { await h.fake.close(); }
+});
+
+test("MCP-KEEP: a failed builtin restart removes the kept tools", async () => {
+	const h = await setupWeb();
+	try {
+		h.state.running = false;
+		const release = holdStart(h.state);
+		const inflight = h.tool.execute({ query: "x" }, {} as any);
+		await waitFor(() => h.state.starts === 2, "held restart start");
+		assert.ok(toolSigs(h.registry).some((t) => t.name === "mcp__web__web_search"), "tools still listed while the doomed restart is held");
+		h.state.failStarts = true;
+		release();
+		const result = await inflight;
+		assert.equal(result.isError, true);
+		assert.match(resultText(result), /server is not running/);
+		assert.equal(h.mcp.list().find((s) => s.name === "web")?.state, "error");
+		assert.equal(toolSigs(h.registry).find((t) => t.name === "mcp__web__web_search"), undefined, "failed restart leaves no tools listed");
+	} finally { await h.fake.close(); }
+});
+
+test("MCP-KEEP: mcp.json stdio tools stay listed during a gated restart (startOne path)", async () => {
+	const state = fakeState([{ name: "ping", description: "ping", inputSchema: { type: "object", properties: {} } }]);
+	const fake = await startFakeRunner(state);
+	const dir = mkdtempSync(join(tmpdir(), "mcp-keep-stdio-"));
+	const path = join(dir, "mcp.json");
+	writeFileSync(path, JSON.stringify({ mcpServers: { localfix: { command: "node", args: ["x.js"] } } }));
+	const registry = createRegistry();
+	const mcp = new McpManager(registry, path, fake.url, "t".repeat(48));
+	try {
+		assert.deepEqual(await mcp.start(), []);
+		assert.equal(state.starts, 1);
+		const before = toolSigs(registry);
+		const tool = registryTool(registry, "mcp__localfix__ping");
+		state.running = false;
+		const release = holdStart(state);
+		const inflight = tool.execute({}, {} as any);
+		await waitFor(() => state.starts === 2, "held restart start");
+		assert.deepEqual(toolSigs(registry), before, "tools stay listed unchanged during the restart");
+		release();
+		const result = await inflight;
+		assert.equal(result.isError, false, resultText(result));
+		assert.match(resultText(result), /ok:ping/);
+		assert.deepEqual(toolSigs(registry), before, "tools unchanged after the restart");
+		assert.equal(state.starts, 2, "boot + one restart");
+	} finally { await fake.close(); }
+});
+
+test("MCP-KEEP: a failed stdio restart removes the kept tools (startOne catch)", async () => {
+	const state = fakeState([{ name: "ping", description: "ping", inputSchema: { type: "object", properties: {} } }]);
+	const fake = await startFakeRunner(state);
+	const dir = mkdtempSync(join(tmpdir(), "mcp-keep-stdio-fail-"));
+	const path = join(dir, "mcp.json");
+	writeFileSync(path, JSON.stringify({ mcpServers: { localfix: { command: "node", args: ["x.js"] } } }));
+	const registry = createRegistry();
+	const mcp = new McpManager(registry, path, fake.url, "t".repeat(48));
+	try {
+		assert.deepEqual(await mcp.start(), []);
+		const tool = registryTool(registry, "mcp__localfix__ping");
+		state.running = false;
+		const release = holdStart(state);
+		const inflight = tool.execute({}, {} as any);
+		await waitFor(() => state.starts === 2, "held restart start");
+		assert.ok(toolSigs(registry).some((t) => t.name === "mcp__localfix__ping"), "tools still listed while the doomed restart is held");
+		state.failStarts = true;
+		release();
+		const result = await inflight;
+		assert.equal(result.isError, true);
+		assert.match(resultText(result), /server is not running/);
+		assert.equal(mcp.list().find((s) => s.name === "localfix")?.state, "error");
+		assert.equal(toolSigs(registry).find((t) => t.name === "mcp__localfix__ping"), undefined, "failed restart leaves no tools listed");
+	} finally { await fake.close(); }
+});
+
