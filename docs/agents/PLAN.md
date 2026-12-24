@@ -2,7 +2,7 @@
 
 Finished Nov-Dec 2026 sections and done cards are archived read-only in docs/agents/archive/PLAN-2026-11-and-12.md.
 
-## TTS-MODEL-PROBE — probe available TTS models into a dropdown (owner 2026-12-24) [~] agent_c agent/c-tts-model-probe
+## TTS-MODEL-PROBE — probe available TTS models into a dropdown (owner 2026-12-24) [x] agent_c agent/c-tts-model-probe — MERGED PR #681 (merge bdb2bbd7e2dba05b355bfdb99112e77bf4010baa, pinned 7d30cfb86bbf4d10c56cc6de87de5251ac348c02, CI test+compose-config success; claim released 51e62e6f400364cd620ec395e4eb1af43c0575a0 on origin/agent/shared-claims)
 
 **TTS-MODEL-PROBE.** Depends: nothing (builds on TTS-VOICE-CLONE merged PR #662). Owner request: in Settings, the Text-to-speech model field should probe the configured TTS server for available models and list them as a dropdown menu.
 Card 1 — probe: probeTtsModels in src/integrations/voice.ts (GET /v1/models then /props on the saved TTS base URL, 3s timeouts, ids sanitized to valid saved-model tokens); session-authed GET /tts-models in src/server.ts returning probed models plus current/default fallbacks and a reachable flag.
