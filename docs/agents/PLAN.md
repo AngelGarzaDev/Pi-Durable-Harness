@@ -89,6 +89,8 @@ Split out by WF-2 (2026-12-19, agent_a) from the Consistency/Architecture umbrel
 
 - 2026-12-24 agent_b — PR8-FMT narrowed retry (owner keep-going; claim 84a1bac, agent/b-pr8-fmt2): tab indent, width 120, src+tests TS only, CI check scoped; sweep stop-gate applies.
 
+- 2026-12-24 agent_b — PR8-FMT narrowed retry also STOPPED at sweep measurement (owner chose retune (b) after PR #676; tab indent, width 120, scope src/**/*.ts + tests/**/*.ts only): pre-sweep check found 342 errors in 391 files; sweep fixed 342 files (25567 insertions / 6805 deletions; git diff -w 23976+/5214-) and post-sweep biome format src tests still exited 1 (2 errors: src/agent/harness.ts, src/server.ts). Per the pre-committed stop-gate the sweep was reverted and local impl commit f0ab38b discarded (reset --hard to 51e8bde; never pushed). Recommendation: (c) drop PR8-FMT unless the owner explicitly accepts one giant formatting-only sweep — two measurements show repo style is not consistent with Biome defaults even retuned; no third retry without a new owner scope/tool decision.
+
 ## Billion-context BC-P2 defer items [ ]
 
 **BC-P2 defer:** block ops retire/restore/rewrite, acp_cache report, rich acp_status ranges, decompress extras/media refs, packs/surface-config. Do-not-translate list in the NOTES audit entry (wire codecs, persist/sync/rebuild, panel/handoff, lanes, external autoFold).
