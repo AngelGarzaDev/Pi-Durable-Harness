@@ -1,5 +1,13 @@
 # STATE
 
+## agent_b (2026-12-24) — DOC-SIZES in flight (branch agent/b-doc-sizes, claimed 32ddbc9 on origin/agent/shared-claims)
+
+- Current task: PLAN DOC-SIZES (line 38): archive oldest whole entries per WORKFLOW.md rule 10 in a dedicated docs PR until PLAN/STATE/NOTES are under two thirds of limits (60KB/30KB/150KB), no-line-lost check recorded in NOTES with wc -c before/after. Sizes at claim: PLAN 112349, STATE 100434, NOTES 417568 bytes. Existing archives: NOTES-2026-11, NOTES-2026-12a-d, PLAN-2026-11-and-12, STATE-2026-12.
+- In flight: none yet — mapping entry boundaries and per-entry sizes in the three files next; independent reviewer after the archive commit, verdict recorded FIRST in NOTES.md.
+- How to run/test: docs-only moves; verification is the rule-10 no-line-lost check per file (sorted unique lines old = new + archive) plus full npm test vs 22 known container baseline (2440 tests at RULES-RESTART closeout) before PR. Typecheck CI-authoritative.
+- Known failures: none new (22 container-baseline fails only).
+- Needs the user: nothing new. Standing: merges deploy nothing, owner redeploys by hand; prod 8787/8790 untouched.
+
 ## agent_b (2026-12-24) — RULES-RESTART CLOSED (PR #663 merged 29515c2d8ed0fb406e1a5a2aab9d94d2f59a5ab1, pinned e1e149643ed7d1de52e3c8d04564e91c3e7e0614, CI green; closeout in this PR)
 
 - Current task: CACHE card RULES-RESTART (docs/agents/cards/CACHE.md lines 24-32; bug docs/bugs/restart-drops-agents-md.md, severity medium). Build per card: FolderRules.ensure(folder) remembering folders read/set since start; applyChat ensures before applying (not for subagents, whose instructions are untouched) and passes keepInstructions:true on ensure failure so applySettings leaves instructions out of configure; test the openHarness resume ordering against server applyChat(root) and move resume only if a test catches a request going out without instructions/tools. Test-first in tests/folder-rules.test.ts plus one apply-path test.
