@@ -114,10 +114,13 @@ run here, say so; do not report it as passed.
 
 ## Git
 
-Git is local for now. There is no remote, so this disk holds the only copy of the work.
+The git remote for this repository is `AngelGarzaDev/Pirome`
+(<https://github.com/AngelGarzaDev/Pirome.git>), configured locally as `origin`. Write access was verified by a
+test push to the branch `agent/pi-test-push` (test only; its `TEST-PUSH.md` is not part of `main` and that branch
+can be deleted on GitHub).
 
-- If this folder is not a repository yet, run `git init -b main` and commit this file first.
-- Do not add a remote or push. The owner will do that later.
+- If this folder is not a repository yet, run `git init -b main`, add `origin` as above, and commit this file first.
+- Push to `origin` at the owner's direction, and only branches that are ready. Never push secrets (see below).
 - Work on a branch named `work/<task>`, one item per branch. Commit small, working steps with clear messages.
 - Stage files by name, not with `git add -A`. Keep dependencies, dev Pi data and secrets out through `.gitignore`. The
   whole history will be pushed one day, so a secret stays exposed even if a later commit removes it.
