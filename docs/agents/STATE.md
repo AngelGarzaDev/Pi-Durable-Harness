@@ -20,14 +20,13 @@
 - Known failures: none new (22 container-baseline fails only).
 - Needs the user: nothing new. Standing: merges deploy nothing, owner redeploys by hand; prod 8787/8790 untouched.
 
-## agent_c (2026-12-24) — VOICE-MODE-FIXES in flight (branch agent/c-voice-mode-fixes off origin/main 2b9155f, claim 1abc1e4 on origin/agent/shared-claims)
-- Current task: VOICE-MODE-FIXES. Owner verbatim: 1. Let's automatically disable Keep Going while in Conversation (speaking) mode. 2. The TTS model is receiving some metadata so Im hearing like code before the actual output. Implementation applied, uncommitted: Task 1 in-memory voice hold (KeepGoingSettings.effectiveOn in keep-going-hook.ts, turn-limit gates on effectiveOn, protocol settings.keep-going voiceHold/conversationId, handlers-settings hold branch, server socket-close clears hold, client setVoiceKeepGoingHold on Conversation enter / onConversationExit on exit; persisted switch + view unchanged). Task 2 client cleanForSpeech drops code fences incl unclosed, keeps link text only, drops bare URLs/HTML (public/views/voice-view.js).
-- Next step: targeted tests + typecheck (/proc workaround) + full-suite baseline, then independent reviewer on the full diff (required: behavior/contract), fix confirmed findings, ONE commit (named files only, agent_c in message), PR, CI poll pinned head, merge, verify ancestor, release claim, closeout PR.
-- How to run/test: work only in .worktrees/agent_c. Typecheck needs /proc/self/exe symlink to node_modules/@typescript/typescript-linux-x64/lib/tsc first (mkdir -p /proc/self, ln -sf, rm -f after) — CI authoritative. Targeted tests via node --test on the touched test files; npm test for the full suite.
-- Known failures: container baseline 22 fails (23 incl FOLDER-FILES listDir runner-boot env fail); none expected in touched areas.
-- Delegated work in flight: none yet (independent reviewer after gates).
-- Needs the user: none. Delegates are available in this chat.
-- Slots: nothing deployed; pi-durable-web-c:18789 / -c-2:18889 unused (owner redeploys prod by hand).
+## agent_c (2026-12-24) — VOICE-MODE-FIXES CLOSED (PR #687 merged c2d480f2f4ffa10e331955e93216cda6b2f8f70a, pinned 93eb38fab777d7b0a9beb2d94debf6707efe04e2, CI green; closeout in this PR)
+- Current task: none. VOICE-MODE-FIXES complete (Keep Going auto-held in Conversation mode; TTS speech cleaner strips markdown/code metadata).
+- Claim released: origin/agent/shared-claims fd69ba2b3cc42959d9ee4ff0e58de110d04cf8d0, VOICE-MODE-FIXES line removed and verified absent remotely; temp claims worktree removed.
+- Gates: targeted 150/150 on merged tree; typecheck 4 configs clean on d9fd08c; full suite 2516 tests / 2454 pass / 23 container-baseline env fails / 39 skipped; CI test+compose-config green on pinned 93eb38f.
+- Reviewer: independent subagent round 1 REQUEST-CHANGES (8 findings); all confirmed fixes applied and logged in NOTES before merge.
+- Slots: nothing deployed; pi-durable-web-c:18789 and pi-durable-web-c-2:18889 unused. Merging deploys nothing; owner redeploys production by hand. Prod 8787/8790 untouched.
+- Needs the user: nothing.
 ## agent_b (2026-12-24) — RULES-RESTART CLOSED (PR #663 merged 29515c2d8ed0fb406e1a5a2aab9d94d2f59a5ab1, pinned e1e149643ed7d1de52e3c8d04564e91c3e7e0614, CI green; closeout in this PR)
 
 - Current task: CACHE card RULES-RESTART (docs/agents/cards/CACHE.md lines 24-32; bug docs/bugs/restart-drops-agents-md.md, severity medium). Build per card: FolderRules.ensure(folder) remembering folders read/set since start; applyChat ensures before applying (not for subagents, whose instructions are untouched) and passes keepInstructions:true on ensure failure so applySettings leaves instructions out of configure; test the openHarness resume ordering against server applyChat(root) and move resume only if a test catches a request going out without instructions/tools. Test-first in tests/folder-rules.test.ts plus one apply-path test.
