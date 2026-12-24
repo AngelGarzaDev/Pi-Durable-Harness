@@ -129,7 +129,7 @@ const CHILD_REMOVED_EXTENSIONS = [DELEGATE_EXTENSION, KEEP_GOING_EXTENSION];
  * extraction returns the newest assistant message, so the report never reached the parent
  * (the repeated bare-DONE delegate failures in docs/agents/STATE.md/NOTES.md, 2026-12-11).
  */
-function selectionForChild(selection: unknown) {
+export function selectionForChild(selection: unknown) {
 	// DELEGATE-BUDGET: the child also gains the budget-reminder extension (a stub name here resolves to
 	// the installed real extension in the harness registry); strip it from the parent's remove list first
 	// (top-level chats carry the off-stub), so the explicit add below is the only place it survives.

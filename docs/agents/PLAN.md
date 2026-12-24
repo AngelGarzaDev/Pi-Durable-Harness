@@ -16,7 +16,7 @@ Finished Nov-Dec 2026 sections and done cards are archived read-only in docs/age
 Cards in cards/CACHE.md. CACHE-LOG first; the other "Depends: nothing" cards can run beside it. CHILD-SETTINGS and ANSWER-CAP touch different lines of `src/extensions/delegate/tool.ts`; rebase before merging.
 
 - [x] CACHE-LOG one log line per model answer with its cache use — Depends: nothing — cards/CACHE.md — MERGED PR #652 (merge ad97a018a13a90f5f93e9794bcc452560a1dd178, pinned d2a1f4a9ee43d0c0ff56af4000f74383164bcd02, CI test+compose-config success)
-- [ ] CHILD-SETTINGS re-applying settings leaves a subagent's role alone — Depends: nothing — cards/CACHE.md
+- [ ] CHILD-SETTINGS re-applying settings leaves a subagent's role alone — Depends: nothing — cards/CACHE.md [~] agent_b agent/b-child-settings
 - [ ] MCP-KEEP an MCP server's tools stay listed while it restarts — Depends: nothing — cards/CACHE.md
 - [ ] ANSWER-CAP long subagent answers reach the parent — Depends: nothing — cards/CACHE.md
 - [ ] RULES-RESTART a restart never drops AGENTS.md from a chat — Depends: CHILD-SETTINGS — cards/CACHE.md
@@ -38,6 +38,10 @@ Owner ask verbatim (2026-12-24): "In the Everything view, let's display all boxe
 ## DOC-SIZES — agent docs already over their limits before EVERYTHING-OPEN (found while working, agent_b 2026-12-24) [ ]
 
 **Record only.** Depends: nothing. Needs: nothing outstanding — observed while claiming EVERYTHING-OPEN: `wc -c` on origin/main da20c66 gave PLAN.md 96471 (>60KB limit), STATE.md 83579 (>30KB), NOTES.md 330677 (>150KB), so WORKFLOW rule 10 archiving is already owed independent of this item. Build: archive oldest whole entries per WORKFLOW rule 10 in a dedicated docs PR (not bundled into a feature PR: agent_a's FILTER-INTEGRATION-PIN is in flight on the same files). Acceptance: sizes under two thirds of limits with the no-line-lost check recorded.
+
+## (found while working) CHILD-SETTINGS review follow-up: per-chat controls on opened subagent chats [ ]
+
+Depends: nothing. Found by the independent reviewer on agent/b-child-settings (2026-12-24, recorded in NOTES.md): settings.chat-model/thinking and the billion-context/delegates/keep-going per-chat toggles store own-id overrides and reply as if applied, but for a task-owned subagent chat applyChat reads switches by the parent id and the applySettings child branch discards model/thinking, so the picker silently does nothing on subagent chats (forking is the workaround). Decide: make handlers-settings refuse or redirect per-chat model/thinking (and child-id switch writes) for task-owned chats with an honest reply, or document the inert picker as intended. Out of CHILD-SETTINGS card scope (its Owns did not include handlers-settings).
 
 ## CONV-HIDE-FIX2 — prod conversation view still shows work boxes (owner report 2026-12-23) [x] agent_a agent/a-conv-hide-fix2 — MERGED PR #641 (merge df0bdbf991b785acc1d3d51dfe415581d72d7c70, pinned 8ed40ac5ef20e9c6202b37f7bb05437429569386, CI green); follow-up (a) closed by CONV-HIDE-FAILED PR #642; follow-up (b) closed by FILTER-INTEGRATION-PIN PR #644 (merge 3911870fb6ea8d35ec22b98de0a74564f8952735)
 
