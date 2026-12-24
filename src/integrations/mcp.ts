@@ -213,7 +213,7 @@ export class McpManager {
 	}
 
 	private async startOne(entry: McpEntry): Promise<void> {
-		await this.stopOne(entry.name);
+		await this.stopOne(entry.name, true);
 		const exposure = entry.config.exposure === "hidden" ? "hidden" : entry.config.exposure === "deferred" ? "deferred" : "direct";
 		const kind = "command" in entry.config ? "stdio" : "http";
 		const status: ServerStatus = { name: entry.name, kind, state: "connecting", toolCount: 0, exposure, description: entry.config.description };
@@ -230,6 +230,10 @@ export class McpManager {
 			status.state = "ready";
 		} catch (error) {
 			if (this.live.get(entry.name) !== live) { await this.discardSuperseded(entry.name, live); return; }
+			// MCP-KEEP: the restart failed, so the kept previous generation must not stay listed.
+			// live.extension is the not-yet-installed new generation; uninstall works by name and
+			// removes the kept one installed under the same name.
+			try { this.registry.uninstall(live.extension); } catch {}
 			status.state = "error";
 			status.error = error instanceof Error ? error.message : String(error);
 		}
@@ -308,7 +312,7 @@ export class McpManager {
 	// is inherited, so no API key). Runner builtins (b.runner) instead start through the runner as a stdio
 	// server, so they see the workspace volume inside the sandbox; their kind is "stdio" so calls route there.
 	private async startBuiltin(b: BuiltinServer): Promise<void> {
-		await this.stopOne(b.name);
+		await this.stopOne(b.name, true);
 		const kind = b.runner ? "stdio" : "builtin";
 		const status: ServerStatus = { name: b.name, kind, state: "connecting", toolCount: 0, exposure: "direct", description: b.description };
 		// Dynamic env/files are resolved at every (re)start so a settings save + restartBuiltin picks them up;
@@ -341,6 +345,9 @@ export class McpManager {
 			status.state = "ready";
 		} catch (error) {
 			if (this.live.get(b.name) !== live) { await this.discardSuperseded(b.name, live); return; }
+			// MCP-KEEP: failed restart — uninstall by name removes the kept previous generation
+			// (live.extension is the not-yet-installed new generation; see startOne).
+			try { this.registry.uninstall(live.extension); } catch {}
 			status.state = "error";
 			status.error = error instanceof Error ? error.message : String(error);
 		}
@@ -363,11 +370,14 @@ export class McpManager {
 		return true;
 	}
 
-	private async stopOne(name: string): Promise<void> {
+	private async stopOne(name: string, keepTools = false): Promise<void> {
 		const l = this.live.get(name);
 		if (!l) return;
 		this.live.delete(name);
-		try { this.registry.uninstall(l.extension); } catch {}
+		// MCP-KEEP: a restart passes keepTools so the previous generation stays installed (listed)
+		// until the new generation replaces it by name; the start catch paths uninstall by name
+		// when a restart fails. remove/stopAll/add-replace/ssh-host removal keep uninstalling here.
+		if (!keepTools) { try { this.registry.uninstall(l.extension); } catch {} }
 		if (l.client) await l.client.close().catch(() => {});
 		if (l.status.kind === "stdio") await this.runner("stop", { name }).catch(() => {});
 	}
