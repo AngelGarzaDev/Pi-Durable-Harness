@@ -17,7 +17,7 @@ export const NOTIFY_DEFAULT_TITLE = "Pi Durable";
 // 2026-12-10: an awaiting-response alert stays 1 minute). A future notification kind gets its
 // own entry here; unknown kinds fall back to the default. The browser/OS may still dismiss a
 // notification sooner (its own timeouts) — this only guarantees close() after the duration.
-export const NOTIFY_DURATIONS_MS = { question: 60_000, push: 60_000 };
+export const NOTIFY_DURATIONS_MS = { question: 60_000, push: 60_000, finished: 60_000 };
 export const NOTIFY_DEFAULT_DURATION_MS = 60_000;
 
 export function durationForKind(kind) {
@@ -120,6 +120,50 @@ export function notificationsFor(ctx) {
 	return out;
 }
 
+
+/**
+ * Finished-work variant (owner request 2026-12-24): one notification per chat whose working
+ * label flipped to idle between prevWorking and currWorking, under the same gates as
+ * notificationsFor. Suppressed only while the tab is visible AND focused AND the finished
+ * chat is the open one (the user watched it finish); a finish on another tab, or in a
+ * background chat while another chat is focused, fires. ctx.seq (caller-incremented) makes
+ * dedupeKey/tag unique per finish event, so a chat finishing twice notifies twice.
+ * ctx: { permission, enabled, hidden, focused, openId, titles ({chatId: title}), seq, knownIds (ids in the current chat list; unknown ids are skipped as removed, not finished) }
+ */
+export function finishedNotifications(prevWorking, currWorking, ctx) {
+	const { permission, enabled, hidden, focused, openId, titles } = ctx ?? {};
+	if (!enabled || permission !== "granted") return [];
+	const seq = Number.isSafeInteger(ctx?.seq) && ctx.seq > 0 ? ctx.seq : 1;
+	const labelOf = (map, id) => {
+		if (!map || typeof map !== "object") return null;
+		const v = map instanceof Map ? (map.get(id) ?? map.get(String(id))) : map[String(id)] ?? map[id];
+		return typeof v === "string" && v.trim() ? v : null;
+	};
+	const knownRaw = ctx?.knownIds;
+	const known = knownRaw instanceof Set ? new Set([...knownRaw].map(String)) : Array.isArray(knownRaw) ? new Set(knownRaw.map(String)) : knownRaw instanceof Map ? new Set([...knownRaw.keys()].map(String)) : knownRaw && typeof knownRaw === "object" ? new Set(Object.keys(knownRaw)) : null;
+	const ids = prevWorking instanceof Map ? [...prevWorking.keys()] : prevWorking && typeof prevWorking === "object" ? Object.keys(prevWorking) : [];
+	const out = [];
+	for (const rawId of ids) {
+		const id = String(rawId);
+		if (known && known.size > 0 && !known.has(id)) continue; // left the chat list: removed, not finished
+		if (!labelOf(prevWorking, rawId) || labelOf(currWorking, rawId)) continue;
+		if (!hidden && focused && String(openId) === id) continue;
+		const rawTitle = titles && typeof titles === "object" ? titles[id] : "";
+		const title = typeof rawTitle === "string" && rawTitle.trim() !== "" ? rawTitle : NOTIFY_DEFAULT_TITLE;
+		out.push({
+			dedupeKey: `f:${id}:${seq}`,
+			tag: `pdw-f-${id}-${seq}`,
+			title,
+			body: "Finished working.",
+			kind: "finished",
+			key: id,
+			chatId: /^\d+$/.test(id) ? Number(id) : id,
+			durationMs: durationForKind("finished"),
+		});
+	}
+	return out;
+}
+
 /**
  * QN3: should the app surface its in-app "Allow notifications" bar? Browsers only show the
  * permission prompt from a user gesture, so the bar's Allow click makes the request at the
@@ -127,6 +171,7 @@ export function notificationsFor(ctx) {
  * (the user must fix site settings), so no bar. Granted-but-pref-off still needs the click
  * to enable the pref. ctx: { permission, enabled }.
  */
+
 export function notifyPromptNeeded(ctx) {
 	const { permission, enabled } = ctx ?? {};
 	if (permission === "denied") return false;
