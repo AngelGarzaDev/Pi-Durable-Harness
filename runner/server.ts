@@ -44,7 +44,7 @@ const BROWSER_TOKEN = (() => { try { return readFileSync(process.env.BROWSER_TOK
 // same binds exec and MCP use. Inside the sandbox the virtual path and the real path coincide, so paths go
 // to the worker unchanged (in the app's /workspace/... spelling); results are mapped back to host paths
 // (hostify) so the app sees exactly what it saw when the runner did the work itself.
-const FILE_METHODS = new Set(["absolutePath", "joinPath", "canonicalPath", "exists", "fileInfo", "readTextFile", "writeFile", "flushDir"]);
+const FILE_METHODS = new Set(["absolutePath", "joinPath", "canonicalPath", "exists", "fileInfo", "readTextFile", "writeFile", "flushDir", "listDir"]);
 function wholeBind(): FileWorkerBind {
 	return { bindDir: ROOT, mount: VIRTUAL_ROOT };
 }
@@ -128,7 +128,7 @@ function refusedOutside(path: string) {
 		: `path is outside the workspace: ${path}`;
 	return { ok: false, error: { kind: "file", code: "permission_denied", message, path } };
 }
-const PATH_METHODS = new Set(["absolutePath", "canonicalPath", "exists", "fileInfo", "readTextFile", "writeFile", "flushDir"]);
+const PATH_METHODS = new Set(["absolutePath", "canonicalPath", "exists", "fileInfo", "readTextFile", "writeFile", "flushDir", "listDir"]);
 
 // Reader handles live in the worker now (Phase 5); this map is routing only: which bind owns the handle.
 type Handle = { bind: FileWorkerBind; timer: NodeJS.Timeout };

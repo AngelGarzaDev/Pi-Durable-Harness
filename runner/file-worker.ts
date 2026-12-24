@@ -8,8 +8,8 @@
 // reader ops reply with the usual encoded Result ({ok:true,value}|{ok:false,error:{kind,code,message,path}},
 // Uint8Array values as {$bytes: base64}), stage/folder ops reply with their plain result objects, and upload ops
 // with {status, body} shapes mirroring the old in-process upload handler.
-import { appendFileSync, linkSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, sep } from "node:path";
+import { appendFileSync, linkSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
@@ -75,6 +75,51 @@ async function checkedWrite(path: string, content: string | Uint8Array, aborted 
 	}
 }
 
+const BROWSE_LIST_CAP = 1000;
+
+type BrowseEntry = { name: string; path: string; kind: "file" | "directory" | "symlink"; size: number; mtimeMs: number };
+
+// FOLDER-FILES checked listing, enforced here (inside the sandbox) like checkedWrite: refuse any path
+// with a symlinked component under the mount (hasSymlinkComponent is also true outside the mount),
+// re-check after statting the directory, hide dotfiles (.staging/, .upload-* temps, .git), and never
+// follow entry symlinks (lstat only; symlink entries come back as inert "symlink" rows).
+function checkedList(path: unknown): Result<BrowseEntry[], unknown> {
+	const denied = (): Result<BrowseEntry[], unknown> => ({ ok: false, error: new FileError("permission_denied", "refusing to list through a symlinked path: " + String(path), typeof path === "string" ? path : undefined) });
+	if (typeof path !== "string" || path === "") return { ok: false, error: new FileError("invalid", "listDir needs a path", typeof path === "string" ? path : undefined) };
+	const abs = resolve(MOUNT, path);
+	if (hasSymlinkComponent(MOUNT, abs)) return denied();
+	let st: ReturnType<typeof lstatSync>;
+	try {
+		st = lstatSync(abs);
+	} catch {
+		return { ok: false, error: new FileError("not_found", "no such directory: " + path, path) };
+	}
+	if (!st.isDirectory()) return { ok: false, error: new FileError("not_directory", "not a directory: " + path, path) };
+	if (hasSymlinkComponent(MOUNT, abs)) return denied();
+	let names: string[];
+	try {
+		names = readdirSync(abs);
+	} catch (e) {
+		return { ok: false, error: new FileError("unknown", String(e), path) };
+	}
+	const rank = (k: BrowseEntry["kind"]) => (k === "directory" ? 0 : k === "file" ? 1 : 2);
+	const entries: BrowseEntry[] = [];
+	for (const name of names) {
+		if (name.startsWith(".")) continue;
+		let lst: ReturnType<typeof lstatSync>;
+		try {
+			lst = lstatSync(join(abs, name));
+		} catch {
+			continue;
+		}
+		const kind = lst.isSymbolicLink() ? "symlink" : lst.isDirectory() ? "directory" : lst.isFile() ? "file" : undefined;
+		if (kind === undefined) continue;
+		entries.push({ name, path: join(abs, name), kind, size: kind === "file" ? lst.size : 0, mtimeMs: lst.mtimeMs });
+	}
+	entries.sort((a, b) => rank(a.kind) - rank(b.kind) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+	return { ok: true, value: entries.slice(0, BROWSE_LIST_CAP) };
+}
+
 function candidateName(name: string, n: number): string {
 	if (n === 1) return name;
 	const dot = name.lastIndexOf(".");
@@ -96,10 +141,17 @@ async function dispatch(req: any): Promise<any> {
 				case "readTextFile": return encodeResult(await env.readTextFile(args[0], CTX));
 				case "writeFile": return encodeResult(await checkedWrite(args[0], args[1], req.aborted === true));
 				case "flushDir": return encodeResult(await env.flushDir(args[0], CTX));
+					case "listDir": return encodeResult(checkedList(args[0]));
 				default: return { ok: false, error: { kind: "file", code: "not_supported", message: `unknown method ${String(req.method)}` } };
 			}
 		}
 		case "readerOpen": {
+			// FOLDER-FILES downloads: noFollow means NO symlinked component anywhere in the path, not just
+			// the final one (the library noFollow covers only the final component). Readers opened without
+			// noFollow (agent tools) keep their previous behaviour.
+			if (req.options?.noFollow === true && typeof req.path === "string" && hasSymlinkComponent(MOUNT, req.path)) {
+				return { ok: false, error: { kind: "file", code: "permission_denied", message: "refusing to read through a symlinked path: " + req.path, path: req.path } };
+			}
 			const r = await env.openBinaryReader(req.path, req.options, CTX);
 			if (!r.ok) return encodeResult(r);
 			const id = randomUUID();
