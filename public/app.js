@@ -38,7 +38,7 @@ import { chatStatsText, enforcementNotice } from "./views/chat-stats-view.js";
 import { queuedCards, queuedDeleteMessage, queuedSteerNowMessage, queuedDeliverNowMessage, restoredComposerValue } from "./views/steer-view.js";
 import { waitingCount, dockHeaderText } from "./views/dock-view.js";
 import { contextRing, modelChipText, usageRows, formatElapsed, folderLabelText, isUnfiledFolder } from "./views/header-view.js";
-import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./views/notify-view.js";
+import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind, finishedNotifications } from "./views/notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 import { LAST_CHAT_KEY, lastChatDecision } from "./last-chat.js";
 import { normalizeShowMode, readShowMode, showFilterClass, writeShowMode, boxesExpandedByDefault } from "./views/show-filter.js";
@@ -93,6 +93,7 @@ function resetSocketState() {
 	// Runs on a dead socket (api.js onClose): supersede in-flight speech/TTS waits that will
 	// never be answered, then exit Conversation. State lives in appState (state.js).
 	try { voiceSocket?.close(); } catch {}
+	appState.workingById = {}; // fresh server map follows on reconnect; stale flips must not renotify
 	appState.ttsGen++;
 	if (appState.ttsTimer) clearTimeout(appState.ttsTimer);
 	appState.ttsTimer = null;
@@ -737,7 +738,8 @@ function fireNotifications(list, chatId) {
 			notification.onclick = () => {
 				clearTimeout(dismiss);
 				window.focus();
-				if (chatId != null && chatId !== appState.openId) sendMsg({ type: "chat.open", conversationId: chatId });
+				const targetId = n.chatId ?? chatId;
+				if (targetId != null && String(targetId) !== String(appState.openId)) sendMsg({ type: "chat.open", conversationId: targetId });
 				notification.close();
 			};
 			// QN6: a failure after creation (browser/OS refuses display) fires onerror, not the
@@ -1881,9 +1883,29 @@ function updateTabIndicator() {
 updateTabIndicator();
 // Adopt a new working map: any chat that just stopped working and is not open becomes unread.
 function noteWorkingMap(nextById) {
-	const newlyUnread = unreadIdsFromWorkingFlip(appState.workingById, nextById, appState.openId);
+	const prevWorkingById = appState.workingById;
+	const newlyUnread = unreadIdsFromWorkingFlip(prevWorkingById, nextById, appState.openId);
 	for (const id of newlyUnread) appState.unreadById[id] = true;
 	if (newlyUnread.length) saveUnread();
+	// Browser notification on finish (owner request 2026-12-24): a working-to-idle flip in any
+	// chat fires when the user is on another tab (or watching a different chat); gates live in
+	// notify-view.js finishedNotifications.
+	if (notifyBox.checked && "Notification" in window && Notification.permission === "granted") {
+		const titles = {};
+		const knownIds = [];
+		for (const c of appState.lastChats ?? []) if (c && c.id != null) { titles[c.id] = c.title ?? ""; knownIds.push(c.id); }
+		appState.finishedNotifySeq = (appState.finishedNotifySeq ?? (Date.now() % 100000000)) + 1; // time-seeded: tags stay unique across a reload inside the 60 s window
+		fireNotifications(finishedNotifications(prevWorkingById, nextById ?? {}, {
+			permission: Notification.permission,
+			enabled: notifyBox.checked,
+			hidden: document.hidden,
+			focused: document.hasFocus(),
+			openId: appState.openId,
+			titles,
+			knownIds,
+			seq: appState.finishedNotifySeq,
+		}));
+	}
 	appState.workingById = nextById ?? {};
 	updateTabIndicator();
 }

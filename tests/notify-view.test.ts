@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, truncateBody, NOTIFY_BODY_MAX, NOTIFY_DURATIONS_MS, NOTIFY_DEFAULT_DURATION_MS, durationForKind } from "../public/views/notify-view.js";
+import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, finishedNotifications, NOTIFY_DEFAULT_TITLE, truncateBody, NOTIFY_BODY_MAX, NOTIFY_DURATIONS_MS, NOTIFY_DEFAULT_DURATION_MS, durationForKind } from "../public/views/notify-view.js";
 
 const base = {
 	prevQuestions: [], prevPushes: [], currQuestions: [], currPushes: [],
@@ -179,4 +179,62 @@ test("notifySuppressedByDedupeSignature finds newly appeared background items al
 	assert.equal(notifySuppressedByDedupeSignature(ctx({ alreadyNotified: ["q:k1"] })), "q:k1", "array alreadyNotified tolerated, same signature as a Set");
 	assert.equal(notifySuppressedByDedupeSignature(null), "", "missing ctx: no signature");
 	assert.equal(notifySuppressedByDedupeSignature(ctx({ attention: null })), "", "missing attention map: no signature");
+});
+
+const finCtx = { permission: "granted", enabled: true, hidden: true, focused: false, openId: 1, titles: { 1: "Main chat", 2: "Background chat" }, seq: 7 };
+
+test("finished: a working-to-idle flip while hidden notifies with the chat title, unique tag and chatId", () => {
+	const out = finishedNotifications({ 1: "Working" }, {}, finCtx);
+	assert.equal(out.length, 1);
+	assert.equal(out[0].title, "Main chat");
+	assert.equal(out[0].body, "Finished working.");
+	assert.equal(out[0].kind, "finished");
+	assert.equal(out[0].tag, "pdw-f-1-7");
+	assert.equal(out[0].dedupeKey, "f:1:7");
+	assert.equal(out[0].chatId, 1);
+	assert.equal(out[0].durationMs, NOTIFY_DURATIONS_MS.finished);
+	const fromMap = finishedNotifications(new Map([[2, "Working"]]), new Map(), finCtx);
+	assert.equal(fromMap.length, 1);
+	assert.equal(fromMap[0].title, "Background chat");
+});
+
+test("finished: no flip, no notification", () => {
+	assert.deepEqual(finishedNotifications({ 1: "Working" }, { 1: "Working" }, finCtx), []);
+	assert.deepEqual(finishedNotifications({}, {}, finCtx), []);
+	assert.deepEqual(finishedNotifications(null, null, finCtx), []);
+});
+
+test("finished: suppressed only when visible, focused and watching that chat; background fires", () => {
+	const out = finishedNotifications({ 1: "Working", 2: "Working" }, {}, { ...finCtx, hidden: false, focused: true });
+	assert.deepEqual(out.map((n) => n.key), ["2"]);
+	assert.equal(finishedNotifications({ 1: "Working" }, {}, { ...finCtx, hidden: false, focused: true, openId: 2 }).length, 1);
+});
+
+test("finished: gates, per-event seq and title fallback", () => {
+	assert.deepEqual(finishedNotifications({ 1: "Working" }, {}, { ...finCtx, enabled: false }), []);
+	assert.deepEqual(finishedNotifications({ 1: "Working" }, {}, { ...finCtx, permission: "default" }), []);
+	const again = finishedNotifications({ 1: "Working" }, {}, { ...finCtx, seq: 8, titles: {} });
+	assert.equal(again[0].tag, "pdw-f-1-8");
+	assert.equal(again[0].title, NOTIFY_DEFAULT_TITLE);
+});
+
+test("finished: knownIds skips chats that left the list (removed, not finished)", () => {
+	assert.deepEqual(finishedNotifications({ 1: "Working", 2: "Working" }, {}, { ...finCtx, knownIds: [1] }).map((n) => n.key), ["1"]);
+	assert.equal(finishedNotifications({ 1: "Working", 2: "Working" }, {}, { ...finCtx, knownIds: [] }).length, 2, "empty knownIds does not filter");
+});
+
+test("finished: invalid seq falls back to 1; visible but unfocused fires; Map cross-shape fires", () => {
+	assert.equal(finishedNotifications({ 1: "Working" }, {}, { ...finCtx, seq: 0 })[0].tag, "pdw-f-1-1");
+	assert.equal(finishedNotifications({ 1: "Working" }, {}, { ...finCtx, seq: "x" })[0].tag, "pdw-f-1-1");
+	assert.equal(finishedNotifications({ 1: "Working" }, {}, { ...finCtx, hidden: false, focused: false }).length, 1);
+	assert.equal(finishedNotifications({ 2: "Working" }, new Map(), finCtx).length, 1);
+	assert.equal(finishedNotifications(new Map([[2, "Working"]]), {}, finCtx).length, 1);
+});
+
+test("finished wiring is present in app.js (statics)", () => {
+	const app = readFileSync(join(import.meta.dirname, "..", "public", "app.js"), "utf8");
+	assert.ok(app.includes("finishedNotifications(prevWorkingById"));
+	assert.ok(app.includes("knownIds"));
+	assert.ok(app.includes("n.chatId ?? chatId"));
+	assert.ok(app.includes("appState.workingById = {}"));
 });
