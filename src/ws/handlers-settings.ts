@@ -10,7 +10,8 @@ import { checkChatInstructions, saveChatInstructions } from "../chats/chat-instr
 import { checkRemoteUrl } from "../git/git-policy.js";
 import { modelInfo } from "../agent/harness.js";
 import { clampMaxContinues } from "../agent/keep-going.js";
-import { checkSettings, isThinkingLevel, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "../chats/settings.js";
+import { checkSettings, isThinkingLevel, providerOf, resolveLanAllowSave, saveGitRemote, saveSettings, type ChatSettings } from "../chats/settings.js";
+import { egressAllowFilePath, restoreEgressAllowFile, snapshotEgressAllowFile, writeEgressAllowFile } from "../lib/egress-allow-file.js";
 import { sendResult } from "./errors.js";
 import type { AppContext } from "../app-context.js";
 import type { WsHandler } from "./session.js";
@@ -30,12 +31,37 @@ export const handleSettings: WsHandler<"settings.set"> = async (ctx, socket, msg
 	const info = modelInfo(ctx.models, String(msg.modelId), provider);
 	if (!info) return sendResult(socket, false, { error: "Unknown model." });
 	if (typeof msg.contextLimit !== "number" || typeof msg.maxTurns !== "number") return sendResult(socket, false, { error: "Settings must be numbers." });
-	const next: ChatSettings = { provider, modelId: info.id, thinkingLevel: isThinkingLevel(msg.thinkingLevel) ? msg.thinkingLevel : "off", contextLimit: msg.contextLimit, maxTurns: msg.maxTurns, ...(msg.maxSubagents !== undefined ? { maxSubagents: msg.maxSubagents } : ctx.settings.maxSubagents !== undefined ? { maxSubagents: ctx.settings.maxSubagents } : {}) };
+	const lanAllowCidrs = resolveLanAllowSave(msg.lanAllowCidrs, ctx.settings.lanAllowCidrs);
+	const next: ChatSettings = { provider, modelId: info.id, thinkingLevel: isThinkingLevel(msg.thinkingLevel) ? msg.thinkingLevel : "off", contextLimit: msg.contextLimit, maxTurns: msg.maxTurns, ...(msg.maxSubagents !== undefined ? { maxSubagents: msg.maxSubagents } : ctx.settings.maxSubagents !== undefined ? { maxSubagents: ctx.settings.maxSubagents } : {}), ...(lanAllowCidrs !== undefined ? { lanAllowCidrs } : {}) };
 	const problem = checkSettings(next, info);
 	if (problem) return sendResult(socket, false, { error: problem });
+	// LAN-GUI: publish changed ranges to the egress allow file (atomic rename) BEFORE saving the
+	// settings, so a file failure refuses the whole save and changes nothing. If the settings save
+	// then fails, restore the snapshotted pre-save file (or its absence) so egress keeps matching
+	// the still-saved settings; boot sync in harness.ts is the backstop for a failed restore.
+	let allowRestore: { path: string; snapshot: ReturnType<typeof snapshotEgressAllowFile> } | undefined;
+	if (lanAllowCidrs !== ctx.settings.lanAllowCidrs) {
+		const allowPath = egressAllowFilePath();
+		if (allowPath) {
+			const snapshot = snapshotEgressAllowFile(allowPath);
+			writeEgressAllowFile(allowPath, lanAllowCidrs ?? "");
+			allowRestore = { path: allowPath, snapshot };
+		}
+	}
 	// Persist first, then apply: a save failure changes nothing (no chat runs the unsaved settings, and
 	// ctx.settings stays in step with disk). A save throw propagates to the router's generic failure reply.
-	saveSettings(ctx.config.dataDir, next);
+	try {
+		saveSettings(ctx.config.dataDir, next);
+	} catch (error) {
+		if (allowRestore) {
+			try {
+				restoreEgressAllowFile(allowRestore.path, allowRestore.snapshot);
+			} catch (restoreError) {
+				console.error("LAN allow file restore after failed settings save failed: " + (restoreError instanceof Error ? restoreError.message : String(restoreError)));
+			}
+		}
+		throw error;
+	}
 	ctx.settings = next;
 	await socket.applyToAll(next);
 	socket.send(socket.settingsPayload());

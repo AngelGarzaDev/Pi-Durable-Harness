@@ -112,6 +112,7 @@ export const modelSelect = /** @type {HTMLSelectElement | null} */ (document.get
 export const limitInput = /** @type {HTMLInputElement | null} */ (document.getElementById("limit"));
 export const maxTurnsInput = /** @type {HTMLInputElement | null} */ (document.getElementById("maxturns"));
 export const maxSubagentsInput = /** @type {HTMLInputElement | null} */ (document.getElementById("maxsubagents"));
+export const lanAllowInput = /** @type {HTMLInputElement | null} */ (document.getElementById("lanallow"));
 export const settingsMsg = document.getElementById("settings-msg");
 export const globalDlg = /** @type {HTMLDialogElement | null} */ (document.getElementById("globaldlg"));
 export const unlockBar = document.getElementById("unlockbar");

@@ -25,7 +25,7 @@ COPY tsconfig.json ./
 COPY src ./src
 COPY shared ./shared
 COPY public ./public
-RUN mkdir -p /data && chown ${APP_UID}:${APP_GID} /data
+RUN mkdir -p /data /run/egress-allow && chown ${APP_UID}:${APP_GID} /data /run/egress-allow
 ENV NODE_ENV=production
 USER ${APP_UID}:${APP_GID}
 EXPOSE 8787
@@ -172,6 +172,9 @@ COPY tsconfig.json ./
 COPY runner ./runner
 COPY shared ./shared
 COPY egress ./egress
+# Seed the allow-volume mount point here too (LAN-GUI): whichever container initialises the
+# fresh named volume first, the directory arrives owned by the app/egress uid, never root.
+RUN mkdir -p /run/egress-allow && chown ${APP_UID}:${APP_GID} /run/egress-allow
 ENV NODE_ENV=production
 USER ${APP_UID}:${APP_GID}
 EXPOSE 3128

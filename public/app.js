@@ -61,7 +61,7 @@ import {
 	MAX_FOLDER_BYTES, attachMenu, newFolder, newMsg, reviewBox,
 	reviewerSelect, chatModelSelect, PROVIDER_LABELS, THINKING_LEVELS, keepBox, keepMax,
 	bcBox, bcProtected, bcLatest, bcKeepRecent, bcTurnAligned, delegatesBox, thinkingChat, modelSelect, limitInput, maxTurnsInput,
-	maxSubagentsInput, settingsMsg, globalDlg, unlockBar, unlockState, unlockForm,
+	maxSubagentsInput, lanAllowInput, settingsMsg, globalDlg, unlockBar, unlockState, unlockForm,
 	unlockTokenInput, unlockMsg, unlockChip, settingsNav, gatedSettingsSections, voiceKeys,
 	voiceForm, voiceLabel, voiceMsg, voiceNew, voiceKey, wsTitle,
 	wsModel, wsThinking, wsLimit, wsMaxTurns, wsMcp, wsCfgMsg,
@@ -3932,6 +3932,7 @@ function showSettings(msg) {
 	limitInput.value = msg.settings.contextLimit;
 	maxTurnsInput.value = msg.settings.maxTurns;
 	maxSubagentsInput.value = msg.settings.maxSubagents ?? 4;
+	lanAllowInput.value = msg.settings.lanAllowCidrs ?? "";
 	formStatus(settingsMsg, "Saved.", "ok");
 }
 modelSelect.onchange = () => {
@@ -3947,6 +3948,7 @@ modelSelect.onchange = () => {
 limitInput.oninput = () => (formStatus(settingsMsg, "Not applied yet.", "warn"));
 maxTurnsInput.oninput = () => (formStatus(settingsMsg, "Not applied yet.", "warn"));
 maxSubagentsInput.oninput = () => (formStatus(settingsMsg, "Not applied yet.", "warn"));
+lanAllowInput.oninput = () => (formStatus(settingsMsg, "Not applied yet.", "warn"));
 document.getElementById("instrform").onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(instrMsg, "Saving…", "info");
@@ -4088,7 +4090,7 @@ document.getElementById("settings").onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(settingsMsg, "Applying…", "info");
 	const parsed = parseModelValue(modelSelect.value);
-	void wsRequester.request({ type: "settings.set", provider: parsed.provider, modelId: parsed.modelId, thinkingLevel: thinkingSelect.value, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value), maxSubagents: Number(maxSubagentsInput.value) }).catch(reportSaveError);
+	void wsRequester.request({ type: "settings.set", provider: parsed.provider, modelId: parsed.modelId, thinkingLevel: thinkingSelect.value, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value), maxSubagents: Number(maxSubagentsInput.value), lanAllowCidrs: lanAllowInput.value.trim() }).catch(reportSaveError);
 };
 
 // Anthropic key from the browser. The server never sends the key back, only where it comes from and its last four characters.

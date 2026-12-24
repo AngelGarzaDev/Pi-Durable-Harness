@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { connect, createServer, type Server } from "node:net";
 import { createServer as createHttpServer } from "node:http";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +19,7 @@ import {
 	parseAllowCidrs,
 	parseConnectTarget,
 	parsePlainTarget,
+	startAllowFilePoll,
 	startEgressRelay,
 	type EgressOptions,
 } from "../runner/egress.js";
@@ -53,6 +54,32 @@ test("EGRESS_ALLOW_CIDRS: only the listed ranges join public addresses, and bad 
 	assert.deepEqual(await decideTarget("127.0.0.1", 443, allow), { ok: true, address: "127.0.0.1" });
 	assert.equal((await decideTarget("127.0.0.1", 443)).ok, false, "no allow list, no loopback");
 });
+
+test("LAN-GUI allow file poller: swaps on change, keeps last-good on invalid, empty clears", () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-egress-allow-"));
+	const path = join(dir, "allow.txt");
+	const holder = { current: parseAllowCidrs("10.0.0.0/8") };
+	const poll = startAllowFilePoll({ path, holder, intervalMs: 60000 });
+	try {
+		poll.pollOnce();
+		assert.equal(addressAllowed("10.1.2.3", holder.current), true, "missing file leaves boot ranges standing");
+		writeFileSync(path, "192.168.0.0/16\n");
+		poll.pollOnce();
+		assert.equal(addressAllowed("192.168.1.5", holder.current), true, "saved ranges swap in");
+		assert.equal(addressAllowed("10.1.2.3", holder.current), false, "previous ranges replaced, not merged");
+		writeFileSync(path, "bogus");
+		poll.pollOnce();
+		assert.equal(addressAllowed("192.168.1.5", holder.current), true, "invalid file keeps last-good ranges");
+		writeFileSync(path, "");
+		poll.pollOnce();
+		assert.equal(holder.current, undefined, "empty file clears to public only");
+		assert.equal(addressAllowed("192.168.1.5", holder.current), false);
+	} finally {
+		poll.stop();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 
 test("an IPv4-mapped address is checked as IPv4 (Node matches IPv4 against ::ffff:0:0/96 otherwise)", () => {
 	assert.equal(mappedIPv4("::ffff:127.0.0.1"), "127.0.0.1");
@@ -227,6 +254,10 @@ test("compose and Dockerfile define the egress service with no secrets and no ru
 		const c = readFileSync(join(root, file), "utf8");
 		assert.match(c, /target: egress/, file);
 		assert.match(c, /EGRESS_ALLOW_CIDRS/, file);
+		assert.match(c, /EGRESS_ALLOW_FILE: \/run\/egress-allow\/allow\.txt/, file + ": app and egress both name the GUI allow file");
+		assert.match(c, /"egress-allow:\/run\/egress-allow"/, file + ": app mounts the allow volume");
+		assert.match(c, /"egress-allow:\/run\/egress-allow:ro"/, file + ": egress mounts the allow volume read-only");
+		assert.match(c, /^  egress-allow: \{\}$/m, file + ": the allow volume is declared");
 		assert.match(c, / EGRESS_PROXY_URL: http:\/\/egress:3128/, file + ": browser Chrome goes through egress");
 		const runnerBlock = c.slice(c.indexOf("\n  runner:\n"), c.indexOf("\n  browser:\n"));
 		assert.match(runnerBlock, /<<: \*runner-common/, file + ": runner uses the shared runner anchor");

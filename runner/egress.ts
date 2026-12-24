@@ -16,9 +16,10 @@
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { BlockList, connect, createServer as createNetServer, isIP, type Socket } from "node:net";
 import { lookup } from "node:dns/promises";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { isPublicIp } from "./public-ip.js";
+import { parseAllowCidrs, type AllowList } from "../shared/egress-allow.js";
 
 // The port the egress service listens on, and the in-sandbox bridge listens on (127.0.0.1 in the sandbox's
 // own network namespace).
@@ -72,26 +73,10 @@ export function isPublicAddress(address: string): boolean {
 	return isPublicIp(address) && !NOT_PUBLIC.check(address, family === 4 ? "ipv4" : "ipv6");
 }
 
-// The owner's deliberate LAN exception: EGRESS_ALLOW_CIDRS, parsed once. An invalid entry throws, so a
-// mistyped range fails the egress service at start instead of silently meaning something else.
-export type AllowList = { v4: BlockList; v6: BlockList };
-export function parseAllowCidrs(value: string | undefined): AllowList | undefined {
-	if (!value || !value.trim()) return undefined;
-	const allow: AllowList = { v4: new BlockList(), v6: new BlockList() };
-	for (const raw of value.split(",")) {
-		const entry = raw.trim();
-		if (!entry) continue;
-		const m = /^(.+)\/(\d{1,3})$/.exec(entry);
-		const addr = m?.[1];
-		const prefix = m ? Number(m[2]) : NaN;
-		const family = addr ? isIP(addr) : 0;
-		if (!m || !addr || family === 0 || !Number.isInteger(prefix) || prefix < 0 || prefix > (family === 4 ? 32 : 128)) {
-			throw new Error(`invalid EGRESS_ALLOW_CIDRS entry: ${entry}`);
-		}
-		allow[family === 4 ? "v4" : "v6"].addSubnet(addr, prefix, family === 4 ? "ipv4" : "ipv6");
-	}
-	return allow;
-}
+// The LAN allowlist parser lives in shared/egress-allow.ts so the app can validate GUI input with
+// the identical rules; re-exported here for the egress service entry and the existing tests.
+export { parseAllowCidrs };
+export type { AllowList };
 
 function inAllowList(address: string, allow: AllowList): boolean {
 	const family = isIP(address);
@@ -182,6 +167,7 @@ export async function decideTarget(host: string, port: number, allow?: AllowList
 export type EgressOptions = {
 	allowCidrs?: string;
 	allow?: AllowList;
+	allowRef?: AllowListHolder;
 	log?: (line: string) => void;
 };
 
@@ -272,14 +258,53 @@ async function handlePlain(req: IncomingMessage, res: ServerResponse, opts: Egre
 
 // The filtering proxy server (the egress service). CONNECT for HTTPS, plain forwarding for HTTP port 80.
 export function egressServer(opts: EgressOptions = {}): Server {
-	const allow = opts.allow ?? parseAllowCidrs(opts.allowCidrs);
+	const fixedAllow = opts.allow ?? parseAllowCidrs(opts.allowCidrs);
+	// allowRef (the GUI file poller's holder in the egress service) is consulted per request so
+	// saved ranges take effect without a restart; without it the boot-time list above decides.
+	// Established CONNECT tunnels are not severed when ranges shrink; revocation binds new connections.
+	const currentAllow = () => (opts.allowRef ? opts.allowRef.current : fixedAllow);
 	const server = createServer((req, res) => {
-		void handlePlain(req, res, opts, allow);
+		void handlePlain(req, res, opts, currentAllow());
 	});
 	server.on("connect", (req: IncomingMessage, client: Socket, head: Buffer) => {
-		void handleConnect(req, client, head, opts, allow);
+		void handleConnect(req, client, head, opts, currentAllow());
 	});
 	return server;
+}
+
+export type AllowListHolder = { current: AllowList | undefined };
+
+// Polls the GUI-written allowlist file (LAN-GUI): when its content changes, re-parse and swap the
+// holder the egress server consults per request. An invalid file keeps the last-good ranges, so a
+// bad edit (or a partially visible write) can never widen or drop the owner's ranges silently.
+// A missing file (GUI never saved) leaves the boot-time env list standing.
+export function startAllowFilePoll(opts: {
+	path: string;
+	holder: AllowListHolder;
+	initialContent?: string;
+	intervalMs?: number;
+	log?: (line: string) => void;
+}): { pollOnce: () => void; stop: () => void } {
+	let last = opts.initialContent;
+	const pollOnce = () => {
+		let content: string;
+		try {
+			content = readFileSync(opts.path, "utf8");
+		} catch {
+			return;
+		}
+		if (content === last) return;
+		last = content;
+		try {
+			opts.holder.current = parseAllowCidrs(content);
+			opts.log?.("egress allow ranges updated: " + (content.trim() || "(none)"));
+		} catch (error) {
+			opts.log?.("egress allow file invalid, keeping previous ranges: " + (error instanceof Error ? error.message : String(error)));
+		}
+	};
+	const timer = setInterval(pollOnce, opts.intervalMs ?? 2000);
+	timer.unref();
+	return { pollOnce, stop: () => clearInterval(timer) };
 }
 
 // The runner side (Phase 1): a unix socket that relays bytes to the egress service. The sandbox still
