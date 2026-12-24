@@ -124,7 +124,7 @@ const opened = await openHarness({
 // assembled here, before applyChat(root) below; the startup prune + conversationIndex fill stays
 // server-side after applyChat further down (fail-open, order preserved).
 const post = await bootstrapPostHarness(pre, opened);
-const { harness, root, models, delegateCounts, contextLimits, credentials, secretStore, customProviders, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel, billionContextFunnel } = opened;
+const { harness, root, models, delegateCounts, contextLimits, liveConversations, credentials, secretStore, customProviders, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel, billionContextFunnel } = opened;
 const runnerClient = new RunnerClient({ baseUrl: runnerUrl, token: runnerToken });
 // The folder rules (AGENTS.md) as last read. Refreshed before each request in the folder.
 const folderRules = new FolderRules(
@@ -153,6 +153,7 @@ const ctx: AppContext = {
 	secretKeys: opened.secretKeys,
 	delegateCounts: opened.delegateCounts,
 	contextLimits: opened.contextLimits,
+	liveConversations: opened.liveConversations,
 	codemodeSandbox: opened.codemodeSandbox,
 	codemodeFunnel: opened.codemodeFunnel,
 	mcp: opened.mcp,
@@ -335,6 +336,7 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 		keepInstructions,
 		thinkingLevel: thinking.get(Number(id)) ?? undefined,
 		contextLimits,
+		conversations: liveConversations,
 		// The browser tool needs the folder's Internet switch on (it runs in its own container, so confined chats are safe), and voice chats running without tools never get it.
 		browser: internetOn(folder) && !voiceNoTools,
 		rea: reaOn,

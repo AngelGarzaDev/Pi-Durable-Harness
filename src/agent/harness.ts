@@ -153,7 +153,19 @@ export async function openHarness(options: OpenHarnessOptions) {
 	const billionContext = harnessSettings?.billionContext ?? new BillionContextSettings(config.dataDir);
 	// Each chat's context limit, set by applySettings; the automatic nudge reads it (src/billion-context/nudge.ts).
 	const contextLimits = new Map<number, number>();
-	registry.install(billionContextExtension({ contextLimit: (id) => contextLimits.get(id), protection: (id) => billionContext.configFor(id) }));
+	const liveConversations = new Map<number, Conversation>();
+	registry.install(
+		billionContextExtension({
+			contextLimit: (id) => contextLimits.get(id),
+			protection: (id) => billionContext.configFor(id),
+			onEnforceFallback: async (id, context) => {
+				const conv = liveConversations.get(id);
+				if (!conv) return false;
+				await conv.compact("Context-enforcement fallback: the chat is near its token limit and folding attempts were exhausted. Summarize older ranges so the conversation continues under the limit; preserve user instructions verbatim, decisions, ids, paths, error strings and open threads.", context);
+				return true;
+			},
+		}),
+	);
 	// ask_user: the model asks the person a question; the browser answers (see src/agent/ask.ts).
 	registry.install(askExtension());
 	// browser: drives Chromium in the runner (see src/integrations/browser.ts). Installed for all chats but removed by
@@ -233,7 +245,7 @@ export async function openHarness(options: OpenHarnessOptions) {
 	const root = await harness.root(context, {
 		agent: { model: { provider: providerOf(settings), modelId: settings.modelId } },
 	});
-	await applySettings(root, models, settings);
+	await applySettings(root, models, settings, { conversations: liveConversations });
 	// RULES-RESTART step 3: do not resume here. server.ts resumes only after
 	// applyChat(root) has applied the real folder/chat setup, so a resumed root run
 	// cannot send its first request under the bare no-options apply above.
@@ -245,7 +257,7 @@ export async function openHarness(options: OpenHarnessOptions) {
 	const billionContextFunnel: ToolRegistration[] = registry.snapshot().tools().filter(({ tool }) => BILLION_CONTEXT_FUNNEL_NAMES.includes(tool.name)).map(({ tool }) => tool);
 	// secretKeys reports raw Docker secret-file presence (the env fallback after a stored key is cleared);
 	// an imported file key itself reads as a stored/"browser" key through credentials (providerStatus).
-	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts: delegateBundle.counts, contextLimits, credentials, secretStore, searchSettings, customProviders, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, githubPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel, billionContextFunnel };
+	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts: delegateBundle.counts, contextLimits, liveConversations, credentials, secretStore, searchSettings, customProviders, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, githubPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel, billionContextFunnel };
 }
 
 // Chat models the browser can pick, from the pi-ai catalog. With a provider, only that provider is searched;
@@ -277,7 +289,7 @@ export async function applySettings(
 	conversation: Conversation,
 	models: ReturnType<typeof createModels>,
 	s: ChatSettings,
-	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; delegates?: boolean; child?: boolean; keepInstructions?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number>; browser?: boolean; rea?: boolean; android?: boolean; codemodeFunnel?: ToolRegistration[]; billionContextFunnel?: ToolRegistration[] } = {},
+	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; delegates?: boolean; child?: boolean; keepInstructions?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number>; conversations?: Map<number, Conversation>; browser?: boolean; rea?: boolean; android?: boolean; codemodeFunnel?: ToolRegistration[]; billionContextFunnel?: ToolRegistration[] } = {},
 ) {
 	const off = options.disabledMcp ?? [];
 	// Codemode is the only offering mode (owner 2026-12-23): every chat with a funnel is narrowed to
@@ -321,6 +333,7 @@ export async function applySettings(
 	const info = modelInfo(models, s.modelId, provider);
 	if (!info) throw new Error(`Unknown model ${s.modelId}`);
 	options.contextLimits?.set(Number(conversation.id), s.contextLimit);
+	options.conversations?.set(Number(conversation.id), conversation);
 	// Effective thinking: the per-chat override when given, else the resolved (workspace/global) setting, clamped to
 	// what this model supports (non-reasoning models only support "off", so clampThinkingLevel returns that).
 	const level = isThinkingLevel(options.thinkingLevel) ? options.thinkingLevel : isThinkingLevel(s.thinkingLevel) ? s.thinkingLevel : "off";

@@ -4,7 +4,7 @@
 import { defineExtension, section } from "@earendil-works/pi-durable";
 import { acpRuleTool, COMPRESS_TOOL_NAME, decompressTool, makeAcpStatusTool, makeCompressTool, type ProtectionResolver } from "./tools.js";
 import { retrieveTool, searchTool } from "./search.js";
-import { billionContextHooks } from "./nudge.js";
+import { billionContextHooks, type EnforceOptions } from "./nudge.js";
 import { COMPRESS_EXCHANGE_KEEP_RECENT, type ProtectionConfig } from "./folds.js";
 
 export const BILLION_CONTEXT_EXTENSION = "billion-context";
@@ -45,6 +45,8 @@ export interface BillionContextOptions {
 	contextLimit?: (conversationId: number) => number | undefined;
 	/** Per-chat protection config resolver (P1b). Undefined means shipped defaults. */
 	protection?: ProtectionResolver;
+	/** Last-resort harness compaction at the enforcement grace limit (CONTEXT-ENFORCE). */
+	onEnforceFallback?: EnforceOptions["onEnforceFallback"];
 }
 
 export function billionContextExtension(options: BillionContextOptions = {}) {
@@ -52,7 +54,7 @@ export function billionContextExtension(options: BillionContextOptions = {}) {
 		name: BILLION_CONTEXT_EXTENSION,
 		tools: [makeCompressTool(options.protection), decompressTool, makeAcpStatusTool(options.protection, options.contextLimit), acpRuleTool, searchTool, retrieveTool],
 		sections: [section(BILLION_CONTEXT_EXTENSION, (input) => bcStandingPrompt(options.protection?.(Number(input.conversationId))))],
-		hooks: billionContextHooks(options.contextLimit ?? (() => undefined), options.protection),
+		hooks: billionContextHooks(options.contextLimit ?? (() => undefined), options.protection, { onEnforceFallback: options.onEnforceFallback }),
 	});
 }
 
