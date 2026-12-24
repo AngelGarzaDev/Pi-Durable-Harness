@@ -173,7 +173,7 @@ User task (verbatim): 'I would like you to analyze how PI Roam works...' (full w
 - Build: FILTER-INTEGRATION-PIN reset to pre-PR644 base in two fresh workspaces; Roam arm coordinator + 2 worker sessions (SessionControl slices, separate worktrees) vs Durable arm single main delegates-off; same task text/model/budget.
 - Acceptance: one results.jsonl row per arm (schema in bench/pi-roam/runbook.md); primary wall-clock-to-acceptance-green at equal quality (hidden acceptance tests + original tests pass, no new failures vs 23-fail/39-skipped baseline; CI authoritative); secondary tokens/cost as provider-reported (nulls stay null).
 
-## SCROLL-ON-SEND — anchor just-sent user message at top on send [~] agent_a agent/a-scroll-on-send
+## SCROLL-ON-SEND — anchor just-sent user message at top on send [x] agent_a (merged PR711 bd047344, pinned 3cce52ca, CI green)
 
 User request: when sending a task, scroll so the user message is at the top of the screen, incoming agent messages fill below it, then auto-scroll takes over — so it is clear what the agent is working on; click-through chats should not land reading an old pre-task message.
 
