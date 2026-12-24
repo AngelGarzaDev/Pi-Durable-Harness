@@ -65,6 +65,7 @@ export interface PreHarnessState {
 	delegates: DelegateSettings;
 	explicitStops: ExplicitStopSettings;
 	conversationIndex: ConversationIndex;
+	contextLimitResolver: { fn?: (conversationId: number) => number | undefined };
 	harnessSettings: HarnessSettings;
 }
 
@@ -190,8 +191,9 @@ export async function bootstrapPreHarness(config: Config): Promise<PreHarnessSta
 	// openHarness like the settings above, because the registerChildFolder closure can fire
 	// while server.ts resumes chats after applyChat(root) (TDZ otherwise). Fill replaces its contents wholesale.
 	const conversationIndex = new ConversationIndex();
+	const contextLimitResolver: PreHarnessState['contextLimitResolver'] = {};
 	const harnessSettings: HarnessSettings = { reviews, thinking, keepGoing, billionContext, delegates, explicitStops };
-	return { config, accessToken, backend, pendingFolderNotice, chatFolders, workspaceConfigs, subagentParents, reviews, thinking, keepGoing, billionContext, delegates, explicitStops, conversationIndex, harnessSettings };
+	return { config, accessToken, backend, pendingFolderNotice, chatFolders, workspaceConfigs, subagentParents, reviews, thinking, keepGoing, billionContext, delegates, explicitStops, conversationIndex, contextLimitResolver, harnessSettings };
 }
 
 type OpenedHarness = Awaited<ReturnType<typeof openHarness>>;

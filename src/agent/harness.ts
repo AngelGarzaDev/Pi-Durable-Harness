@@ -86,7 +86,16 @@ export interface OpenHarnessOptions {
 	scopeOf?: (conversationId: string) => ConfineScope | undefined;
 	browserOf?: (conversationId: string) => boolean;
 	registerChildFolder?: (childId: string, parentId: string, agent: string) => void;
+	contextLimitOf?: (conversationId: number) => number | undefined;
 	harnessSettings?: HarnessSettings;
+}
+
+/** BC-LIMIT: the extension limit lookup. The live resolver (settingsFor in server.ts) wins so a reopened or resumed chat has a limit even though applySettings never wrote the map for it; the map applySettings feeds is the fallback. Delegate children resolve to undefined and keep their no-limit behavior. */
+export function contextLimitGetter(
+	resolver: ((conversationId: number) => number | undefined) | undefined,
+	map: Map<number, number>,
+): (conversationId: number) => number | undefined {
+	return (id) => resolver?.(id) ?? map.get(id);
 }
 
 // Opens the Harness over a SQLite file in the data dir. The four coding tools run in the runner container, never here.
@@ -158,7 +167,7 @@ export async function openHarness(options: OpenHarnessOptions) {
 	const liveConversations = new Map<number, Conversation>();
 	registry.install(
 		billionContextExtension({
-			contextLimit: (id) => contextLimits.get(id),
+			contextLimit: contextLimitGetter(options.contextLimitOf, contextLimits),
 			protection: (id) => billionContext.configFor(id),
 			onEnforceFallback: async (id, context) => {
 				const conv = liveConversations.get(id);
