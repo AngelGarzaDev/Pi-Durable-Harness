@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { WORKING_FALLBACK, workingText, workingLabelFor, workingByIdFromChats, folderHasWorking, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "../public/views/working-view.js";
+import { WORKING_FALLBACK, workingText, workingLabelFor, workingByIdFromChats, folderHasWorking, folderWorkingChats, folderAttentionChats, folderActivityState, folderActivityChats, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "../public/views/working-view.js";
 import { groupByFolder } from "../public/chat-order.js";
 
 test("workingText shows a server label and hides when idle", () => {
@@ -141,19 +141,39 @@ test("folderActivityState aggregates one folder state: attention beats working, 
 	assert.equal(folderActivityState(undefined, null, null), null);
 });
 
-test("the folder header shows ONE aggregated indicator right of the folder name (FSPIN1)", () => {
+test("folderActivityChats lists one entry per affected chat: per-chat attention beats working (FOLDER-ACTIVITY)", () => {
+	const chats = [
+		{ id: 1, title: "Main", folder: "" },
+		{ id: 2, title: "Busy", folder: "proj", working: "Working\u2026 running" },
+		{ id: 3, title: "Waiting", folder: "proj", working: "Working\u2026 parked" },
+		{ id: 4, title: "Idle", folder: "proj", working: null },
+		{ id: 5, title: "Elsewhere", folder: "other", working: "Working\u2026" },
+	];
+	const group = groupByFolder(chats, 1).find((g) => g.folder === "proj");
+	assert.ok(group, "proj group exists");
+	const workingById = workingByIdFromChats(chats);
+	const attentionById = { "3": { questions: [{ text: "?" }] } };
+	const entries = folderActivityChats(group.chats, workingById, attentionById);
+	assert.deepEqual(entries.map((e) => e.chat.id), [3, 2], "group order (newest first); idle and other-folder chats excluded");
+	assert.deepEqual(entries.map((e) => e.kind), ["attention", "working"], "parked chat shows attention only (per-chat precedence, mirrors the rows)");
+	assert.equal(entries[0].label, "Waiting for your answer");
+	assert.equal(entries[1].label, "Working\u2026 running");
+	assert.deepEqual(folderActivityChats(group.chats, workingById, {}).map((e) => e.chat.id), [3, 2], "without attention the parked chat reads as working");
+	assert.deepEqual(folderActivityChats(null, workingById, attentionById), []);
+	assert.deepEqual(folderActivityChats(undefined, null, null), []);
+	assert.deepEqual(folderActivityChats([{ id: 9, title: "Solo" }], { "9": "Working\u2026" }, {}).map((e) => e.chat.id), [9], "plain chat objects tolerated");
+});
+
+test("the collapsed folder header shows one indicator per affected chat (FOLDER-ACTIVITY)", () => {
 	const dir = join(import.meta.dirname, "..", "public");
 	const app = readFileSync(join(dir, "app.js"), "utf8");
-	assert.match(app, /const workingChats = folderWorkingChats\(group\.chats, appState.workingById\)/, "folder working chats come from the pair-aware helper");
-	assert.match(app, /const waitingChats = folderAttentionChats\(group\.chats, appState.attentionById\)/, "folder waiting chats come from the pair-aware helper (open chat included)");
-	assert.match(app, /const activityState = folderActivityState\(group\.chats, appState.workingById, appState.attentionById\)/, "one aggregated state drives the header indicator");
+	assert.match(app, /const activityChats = folderActivityChats\(group\.chats, appState.workingById, appState.attentionById\)/, "per-chat activity entries come from the pair-aware helper (open chat included)");
+	assert.doesNotMatch(app, /const activityState = folderActivityState/, "the one folder-wide aggregated state no longer drives the header (per-chat precedence instead)");
 	assert.doesNotMatch(app, /group\.chats\.filter\(\(c\) => workingLabelFor\(appState.workingById, c\.id\)\)/, "the old filter read .id off [chat, child] pairs and never matched");
-	assert.doesNotMatch(app, /for \(const c of workingChats\)/, "no per-chat folder dots anymore (FOLD1 loop gone)");
+	assert.match(app, /for \(const activity of activityChats\)/, "one icon per affected chat (owner 2026-12-24, supersedes the FSPIN1 single icon)");
 	assert.doesNotMatch(app, /folder-working-dot/, "old per-chat pulsing dot class is gone from app.js");
-	assert.match(app, /dot\.className = "folder-working-spinner"/, "a working folder gets the spinning ring");
-	assert.match(app, /dot\.className = "folder-attention-dot"/, "a folder waiting on input gets the blinking dot");
-	assert.match(app, /isCollapsed && activityState === "attention"/, "the folder attention dot only renders when the folder is appState.collapsed");
-	assert.match(app, /isCollapsed && activityState === "working"/, "the folder spinning ring only renders when the folder is appState.collapsed");
+	assert.match(app, /dot\.className = activity\.kind === "attention" \? "folder-attention-dot" : "folder-working-spinner"/, "each affected chat gets its kind icon: attention dot or working spinner");
+	assert.match(app, /if \(isCollapsed && activityChats\.length\)/, "per-chat folder icons only render when the folder is collapsed");
 	assert.ok(app.indexOf("h.append(fname)") > -1 && app.indexOf("h.append(fname)") < app.indexOf("folder-attention-dot") && app.indexOf("folder-attention-dot") < app.indexOf("appState.lastGranted.includes"), "indicator renders right after the folder name, before the grant badge");
 	assert.doesNotMatch(app, /hasHiddenWorking/, "the old hidden-only single-dot gate stays gone");
 	const html = readFileSync(join(dir, "index.html"), "utf8");
