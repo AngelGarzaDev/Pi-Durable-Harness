@@ -170,6 +170,14 @@ test("child: re-applying twice is idempotent", async () => {
 	assert.deepEqual(normSel(captured[1].extensions).add, ["delegate-budget"]);
 });
 
+test("child: without cwd the configure payload is extensions only", async () => {
+	const { models, s } = makeModels();
+	const { conversation, captured } = fakeConv();
+	await applySettings(conversation, models, s, { child: true, browser: true });
+	assert.equal(captured.length, 1);
+	assert.deepEqual(Object.keys(captured[0]), ["extensions"]);
+});
+
 test("server: applyChat detects subagents and passes child with parent switch lookups", () => {
 	const server = readFileSync(new URL("../src/server.ts", import.meta.url), "utf8");
 	const start = server.indexOf("async function applyChat");
@@ -179,6 +187,7 @@ test("server: applyChat detects subagents and passes child with parent switch lo
 	assert.match(slice, /taskOwned/, "taskOwned index check");
 	assert.match(slice, /subagentParents\[String\(id\)\]/, "subagentParents check");
 	assert.match(slice, /parentInfo\?\.parentId/, "parent id taken from subagentParents entry");
+	assert.match(slice, /budgetFor\(String\(id\)\)\?\.parentId/, "budget-record parent fallback for pruned entries");
 	assert.match(slice, /isVoiceChat\(switchId\)/, "voice lookup by parent switch id");
 	assert.match(slice, /keepGoing\.isOn\(Number\(switchId\)\)/, "keepGoing lookup by parent switch id");
 	assert.match(slice, /billionContext\.isOn\(Number\(switchId\)\)/, "billionContext lookup by parent switch id");

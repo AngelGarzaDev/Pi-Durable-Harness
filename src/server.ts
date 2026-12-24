@@ -294,9 +294,12 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 	}
 	// CHILD-SETTINGS: a subagent chat keeps its spawn-time role; its per-chat switches are read by
 	// its parent id (falling back to its own id for pre-existing children with no parent entry).
+	// Reviewer MEDIUM: a task-owned child whose subagentParents entry was pruned (parent hard-gone)
+	// still has its delegate budget record, which carries the parent id — prefer it over own id so
+	// switch defaults (on) cannot silently re-enable folding/delegates/tools the spawn removed.
 	const parentInfo = subagentParents[String(id)];
 	const isChild = conversationIndex.get(Number(id))?.taskOwned === true || parentInfo !== undefined;
-	const switchId = parentInfo?.parentId ?? id;
+	const switchId = parentInfo?.parentId ?? delegates.budgetFor(String(id))?.parentId ?? id;
 	const voiceNoTools = isVoiceChat(switchId) && !voiceToolsOn(folder);
 	// REA is opt-in per folder via enabledMcp (like the browser tool): a legacy folder with only disabledMcp
 	// does not get it by default, so its tools are added to the disabled list unless explicitly enabled.
