@@ -148,6 +148,28 @@ test("selectionForChild: strips delegate-budget from remove and re-adds it; arra
 	assert.deepEqual(extNames(arr), ["browser", "delegate-budget"]);
 });
 
+test("child: noTools parent and browser off remove coding-tools, tool-search, codemode and browser", async () => {
+	const { models, s } = makeModels();
+	const { conversation, captured } = fakeConv();
+	await applySettings(conversation, models, s, { child: true, cwd: "/work", noTools: true, browser: false, delegates: true, billionContext: true });
+	assert.equal(captured.length, 1);
+	const ext = captured[0].extensions as { add?: unknown; remove?: unknown };
+	const remove = extNames(ext.remove);
+	for (const name of ["coding-tools", "tool-search", "codemode", "browser", "delegate", "keep-going"]) assert.ok(remove.includes(name), name + " removed: " + remove.join(","));
+	assert.deepEqual(extNames(ext.add), ["delegate-budget"]);
+});
+
+test("child: re-applying twice is idempotent", async () => {
+	const { models, s } = makeModels();
+	const { conversation, captured } = fakeConv();
+	const opts = { child: true, cwd: "/work", browser: true, disabledMcp: ["search"] };
+	await applySettings(conversation, models, s, opts);
+	await applySettings(conversation, models, { ...s, maxTurns: 999 }, opts);
+	assert.equal(captured.length, 2);
+	assert.deepEqual(normSel(captured[1].extensions), normSel(captured[0].extensions), "second re-apply yields the same selection");
+	assert.deepEqual(normSel(captured[1].extensions).add, ["delegate-budget"]);
+});
+
 test("server: applyChat detects subagents and passes child with parent switch lookups", () => {
 	const server = readFileSync(new URL("../src/server.ts", import.meta.url), "utf8");
 	const start = server.indexOf("async function applyChat");

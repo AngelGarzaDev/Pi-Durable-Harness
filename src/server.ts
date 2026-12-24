@@ -292,7 +292,12 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 		}
 		if (!(await makeFolder(folder))) console.error(`runner: could not create folder ${folder} for chat ${String(id)}`);
 	}
-	const voiceNoTools = isVoiceChat(id) && !voiceToolsOn(folder);
+	// CHILD-SETTINGS: a subagent chat keeps its spawn-time role; its per-chat switches are read by
+	// its parent id (falling back to its own id for pre-existing children with no parent entry).
+	const parentInfo = subagentParents[String(id)];
+	const isChild = conversationIndex.get(Number(id))?.taskOwned === true || parentInfo !== undefined;
+	const switchId = parentInfo?.parentId ?? id;
+	const voiceNoTools = isVoiceChat(switchId) && !voiceToolsOn(folder);
 	// REA is opt-in per folder via enabledMcp (like the browser tool): a legacy folder with only disabledMcp
 	// does not get it by default, so its tools are added to the disabled list unless explicitly enabled.
 	const reaOn = reaEnabledFor(folder) && !voiceNoTools;
@@ -310,9 +315,10 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 		// Voice chats run with no tools and no MCP servers, whatever the folder allows in the browser.
 		disabledMcp,
 		noTools: voiceNoTools,
-		keepGoing: keepGoing.isOn(Number(id)),
-		billionContext: billionContext.isOn(Number(id)),
-		delegates: delegates.isOn(Number(id)),
+		keepGoing: keepGoing.isOn(Number(switchId)),
+		billionContext: billionContext.isOn(Number(switchId)),
+		delegates: delegates.isOn(Number(switchId)),
+		child: isChild,
 		thinkingLevel: thinking.get(Number(id)) ?? undefined,
 		contextLimits,
 		// The browser tool needs the folder's Internet switch on (it runs in its own container, so confined chats are safe), and voice chats running without tools never get it.

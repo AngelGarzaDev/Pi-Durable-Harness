@@ -34,7 +34,7 @@ import { DelegateSettings } from "../extensions/delegate/settings.js";
 import { ExplicitStopSettings } from "../chats/explicit-stop.js";
 import { delegateExtensionFromBundle, delegateOffStub } from "../extensions/delegate/extension.js";
 import { delegateBudgetExtension, delegateBudgetOffStub } from "../extensions/delegate/budget.js";
-import { createDelegateTools, DELEGATE_CANCEL_TOOL_NAME, DELEGATE_CONTINUE_TOOL_NAME, DELEGATE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME } from "../extensions/delegate/tool.js";
+import { createDelegateTools, DELEGATE_CANCEL_TOOL_NAME, DELEGATE_CONTINUE_TOOL_NAME, DELEGATE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME, selectionForChild } from "../extensions/delegate/tool.js";
 import { ASK_TOOL, askExtension } from "./ask.js";
 import { browserExtension, browserStub } from "../integrations/browser.js";
 import { FileCredentialStore, LayeredCredentialStore } from "../secrets/credentials.js";
@@ -275,12 +275,8 @@ export async function applySettings(
 	conversation: Conversation,
 	models: ReturnType<typeof createModels>,
 	s: ChatSettings,
-	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; delegates?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number>; browser?: boolean; rea?: boolean; android?: boolean; codemodeFunnel?: ToolRegistration[]; billionContextFunnel?: ToolRegistration[] } = {},
+	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; delegates?: boolean; child?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number>; browser?: boolean; rea?: boolean; android?: boolean; codemodeFunnel?: ToolRegistration[]; billionContextFunnel?: ToolRegistration[] } = {},
 ) {
-	const provider = providerOf(s);
-	const info = modelInfo(models, s.modelId, provider);
-	if (!info) throw new Error(`Unknown model ${s.modelId}`);
-	options.contextLimits?.set(Number(conversation.id), s.contextLimit);
 	const off = options.disabledMcp ?? [];
 	// Codemode is the only offering mode (owner 2026-12-23): every chat with a funnel is narrowed to
 	// it, except noTools (voice) chats. An empty/missing funnel treats as off (never throws) — the
@@ -306,6 +302,23 @@ export async function applySettings(
 		// Codemode only exists in codemode-on chats; voice (noTools) chats are offered no codemode tool.
 		...(codemodeOn ? [] : [codemodeStub()]),
 	];
+	if (options.child) {
+		// CHILD-SETTINGS: a subagent keeps the role/model/limits it was spawned with. Re-applying
+		// settings (global save, MCP change, folder rename, ...) only re-derives its extension
+		// selection through selectionForChild (so a just-disabled MCP server/browser is still
+		// removed, and delegate + keep-going stay removed) and its cwd. Instructions, model,
+		// thinking, compaction, maxTurns, modelTools and contextLimits are not touched — and a
+		// changed/deleted global model must not fail or rewrite a running subagent.
+		await conversation.configure({
+			extensions: selectionForChild({ remove: remove.map((e) => e.name) }),
+			...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+		}, context);
+		return;
+	}
+	const provider = providerOf(s);
+	const info = modelInfo(models, s.modelId, provider);
+	if (!info) throw new Error(`Unknown model ${s.modelId}`);
+	options.contextLimits?.set(Number(conversation.id), s.contextLimit);
 	// Effective thinking: the per-chat override when given, else the resolved (workspace/global) setting, clamped to
 	// what this model supports (non-reasoning models only support "off", so clampThinkingLevel returns that).
 	const level = isThinkingLevel(options.thinkingLevel) ? options.thinkingLevel : isThinkingLevel(s.thinkingLevel) ? s.thinkingLevel : "off";
