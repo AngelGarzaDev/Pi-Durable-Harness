@@ -27,7 +27,7 @@ Every rule still in force, mined from `docs/agents/NOTES.md` (WF-1, 2026-12-19, 
 - Every new `public/*.js` module must be added to `PUBLIC_FILES` in `src/server.ts` (static-files test enforces it) (`NOTES.md:L413`).
 - Test with the real Host name and make probes run the exact production argv, not a simplified fixture/probe (`NOTES.md:L490`, `NOTES.md:L745`).
 - Full suite: no new failures beyond the known container/bwrap baseline (22 named fails recur; skip counts drift 31–36) (`NOTES.md:L1810`, `NOTES.md:L1923`, `NOTES.md:L2452`).
-- Tests never touch the network and no faux provider exists: prove patch-chain equality at the builder/store seam instead of driving a live WS patch needing a model turn (`NOTES.md:L2252`).
+- Tests never touch the network and openHarness has no faux-provider seam (faux providers exist for direct-Harness fixtures): prove patch-chain equality at the builder/store seam instead of driving a live WS patch needing a model turn (`NOTES.md:L2252`).
 - Live-check scripts are not run by `npm test`; they need the running app and `secrets/` on disk (`NOTES.md:L26`).
 - Rename/flip cards must grep builder-return tests, not just app.js pins, and flip pins same-strength with the reason recorded (`NOTES.md:L2203`); flip field accesses with word-boundary regex and grep the diff afterwards (`.message` substring hazard) (`NOTES.md:L2205`); grep the bwrap-skipped suites whenever a reply type/field changes — they are CI-only consumers (`NOTES.md:L2213`).
 - Keep individual edit replacements shorter / split big rewrites; `/tmp` redirect targets do not persist across bash calls — write repo-local outputs and inspect/delete in the same call (`NOTES.md:L2196`).
