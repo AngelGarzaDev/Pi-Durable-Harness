@@ -23,12 +23,13 @@
 - Known failures: none new (22 container-baseline fails only).
 - Needs the user: nothing new. Standing: merges deploy nothing, owner redeploys by hand; prod 8787/8790 untouched.
 
-## agent_c (2026-12-24) — BROWSER-NOTIFY Card 1 implemented; PR in flight
-- Current task: BROWSER-NOTIFY-1 (claim 50c6b1b2f43bd4c0b60ecf1f09d0bdc676483243 on origin/agent/shared-claims, verified) on branch agent/c-browser-notify off origin/main 939c695. Browser notification when an agent finishes while the user is on another tab: finishedNotifications in public/views/notify-view.js plus noteWorkingMap wiring in public/app.js. Independent reviewer REQUEST-CHANGES recorded in NOTES; fixes applied (knownIds filter, workingById cleared on socket reset, time-seeded seq, tests un-nested with new pins, QN3 comment restored). Targeted notify+working 42/42 after fixes. Next: commit named files (agent_c), push, PR, pinned CI, merge, ancestor verify EXIT:0, release claim, docs closeout PR.
-- How to run/test: targeted node --import tsx --test tests/notify-view.test.ts tests/working-view.test.ts; typecheck CI authoritative (local /proc/self/exe workaround). Full suite baseline 23 env fails.
-- Known failures: none new. Pre-fix full run on this branch: 2565 tests, 2503 pass, 23 baseline fails, 39 skipped; post-fix full run recorded in the PR.
+## agent_c (2026-12-24) — BROWSER-NOTIFY CLOSED (PR #705 merged)
+- Current task: none open. BROWSER-NOTIFY Card 1 merged PR #705 merge b04bd9662374be685ed0c73db9cc83d3a93aca54 pinned fecb89327f9516e2adaf2a09c5ff4288d9f58c1e CI green (test plus compose-config), ancestor EXIT:0. Claim BROWSER-NOTIFY-1 released f4a626814a299aa4a7dbb876ff2a2b4c5b7daa55 verified absent on origin/agent/shared-claims. Docs closeout on agent/c-browser-notify-closeout.
+- How to run/test: targeted node --import tsx --test tests/notify-view.test.ts tests/working-view.test.ts; typecheck CI authoritative (local /proc/self/exe workaround). Full suite baseline 23 env fails (post-fix run 2568 tests, 2506 pass, 23 fail, 39 skipped).
+- Known failures: none new.
 - Slots: nothing deployed; pi-durable-web-c:18789 and pi-durable-web-c-2:18889 unused. Merging deploys nothing; owner redeploys by hand. Prod 8787/8790 untouched.
-- Needs the user: nothing.
+- Needs the user: nothing required. To receive finish alerts, enable Browser notifications in Settings and grant the site permission.
+- Still open (not built): proposal to log the post-enforcement-filter tool list on provider-request (unchecked PLAN item, owner proposal 2026-12-24).
 ## agent_b (2026-12-24) — RULES-RESTART CLOSED (PR #663 merged 29515c2d8ed0fb406e1a5a2aab9d94d2f59a5ab1, pinned e1e149643ed7d1de52e3c8d04564e91c3e7e0614, CI green; closeout in this PR)
 
 - Current task: CACHE card RULES-RESTART (docs/agents/cards/CACHE.md lines 24-32; bug docs/bugs/restart-drops-agents-md.md, severity medium). Build per card: FolderRules.ensure(folder) remembering folders read/set since start; applyChat ensures before applying (not for subagents, whose instructions are untouched) and passes keepInstructions:true on ensure failure so applySettings leaves instructions out of configure; test the openHarness resume ordering against server applyChat(root) and move resume only if a test catches a request going out without instructions/tools. Test-first in tests/folder-rules.test.ts plus one apply-path test.
