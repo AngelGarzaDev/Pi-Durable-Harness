@@ -18,6 +18,10 @@ Owner asks (verbatim): "2 things: 1. Let's automatically disable Keep Going whil
 - Build: client `cleanForSpeech` (public/views/voice-view.js) drops fenced code entirely including unclosed fences (no spoken placeholder), keeps link text but drops destinations, drops bare URLs and HTML tags; then existing mark strip + whitespace collapse. Emotion-tag behaviour unchanged.
 - Acceptance: voice-view tests (closed fence gone with no placeholder, unclosed fence dropped, link text only, bare URL gone, HTML gone); targeted suites green.
 
+## (found while working) STEER-OUTLINE: remove dashed outline from steered transcript boxes [x] agent_b agent/b-steer-outline — MERGED PR #685 (merge 5a81e2f778e0b486fef41e0b921cfb03b0064a3c, pinned 917e06a416e565424eae50636fa01491728ff984, CI green)
+
+Owner report 2026-12-24, verbatim: "When I do a steer the box appears with a an outline. The outline is made of broken/checkered lines. It's not consistent with the rest of the theme. Remove that outline." Build: remove the `.entry > .kind-steer` outline rule in `public/app.css` (line598 at investigation: `outline: 1px dashed var(--k-steer); outline-offset: 2px;`) — the broken/checkered dashed outline. Keep the inner solid body border (:465) and fold dashed styles (:436/:439) untouched. Update `tests/kind-tags.test.ts:90` pin from asserting the outline exists to asserting its absence. Acceptance: targeted kind-tags+align-fix green; full gate vs 23/39; independent reviewer; PR + pinned CI green + merge + closeout tick.
+
 ## TTS-MODEL-PROBE — probe available TTS models into a dropdown (owner 2026-12-24) [x] agent_c agent/c-tts-model-probe — MERGED PR #681 (merge bdb2bbd7e2dba05b355bfdb99112e77bf4010baa, pinned 7d30cfb86bbf4d10c56cc6de87de5251ac348c02, CI test+compose-config success; claim released 51e62e6f400364cd620ec395e4eb1af43c0575a0 on origin/agent/shared-claims)
 
 **TTS-MODEL-PROBE.** Depends: nothing (builds on TTS-VOICE-CLONE merged PR #662). Owner request: in Settings, the Text-to-speech model field should probe the configured TTS server for available models and list them as a dropdown menu.

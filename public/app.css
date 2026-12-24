@@ -595,7 +595,6 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 #dock .question-options button, #dock .queued-actions button { min-height: 2.75rem; }
 .card-queued.kind-you { border-left: 3px solid var(--k-you); }
 .kind-tag { display: inline-block; border: 1px solid var(--kind, var(--muted)); color: var(--kind, var(--muted)); border-radius: var(--r-pill); padding: 0 .45rem; font-size: var(--fs-xs); font-weight: 600; margin-right: .4rem; }
-.entry > .kind-steer { outline: 1px dashed var(--k-steer); outline-offset: 2px; }
 .question.done { opacity: .55; }
 .queued-card { opacity: .85; }
 .queued-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
