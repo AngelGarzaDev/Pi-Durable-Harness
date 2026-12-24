@@ -4,7 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { normalizeShowMode, readShowMode, showFilterClass, showFilterKey, writeShowMode, boxesExpandedByDefault } from "../public/views/show-filter.js";
+import { SHOW_MODES, normalizeShowMode, readShowMode, showFilterClass, showFilterKey, writeShowMode, boxesExpandedByDefault } from "../public/views/show-filter.js";
+import { KINDS, kindClass } from "../public/views/kind-view.js";
 import { jumpTicks, tickClass } from "../public/views/jump-rail.js";
 
 test("show modes normalise to everything on anything unknown", () => {
@@ -14,6 +15,8 @@ test("show modes normalise to everything on anything unknown", () => {
 	assert.equal(normalizeShowMode("bogus"), "everything");
 	assert.equal(normalizeShowMode(null), "everything");
 	assert.equal(normalizeShowMode(undefined), "everything");
+	assert.equal(showFilterClass("everything"), "show-everything");
+	assert.equal(showFilterClass("conversation"), "show-conversation");
 	assert.equal(showFilterClass("problems"), "show-problems");
 	assert.equal(showFilterClass("bogus"), "show-everything");
 	assert.equal(showFilterKey(42), "showfilter:42");
@@ -116,4 +119,67 @@ test("OPEN-1: every transcript box builder defaults open in Everything, manual c
 	assert.match(app, /fold\.open = boxesExpandedByDefault\(showFilterMode\);/, "fold summaries open by default in Everything");
 	assert.match(app, /pill\.open = boxesExpandedByDefault\(showFilterMode\);/, "event pills open by default in Everything");
 	assert.match(app, /det\.open = boxesExpandedByDefault\(showFilterMode\); \/\/ OPEN-1: subagent reports start expanded in Everything/, "subagent reports open by default in Everything");
+});
+
+test("FILTER-INTEGRATION-PIN: paint target, mode mapping and renderer kinds match the CSS hide lists", () => {
+	const root = join(import.meta.dirname, "..");
+	const html = readFileSync(join(root, "public", "index.html"), "utf8");
+	const app = readFileSync(join(root, "public", "app.js"), "utf8");
+	const css = readFileSync(join(root, "public", "app.css"), "utf8");
+	const state = readFileSync(join(root, "public", "state.js"), "utf8");
+
+	// Mode mapping (behavioral): every SHOW_MODES entry paints its own show-* class.
+	assert.deepEqual(SHOW_MODES, ["everything", "conversation", "problems"], "show modes in canonical order");
+	for (const mode of SHOW_MODES) assert.equal(showFilterClass(mode), "show-" + mode, "mode " + mode + " paints show-" + mode);
+
+	// Buttons join: the HTML data-show values are exactly SHOW_MODES, in order.
+	const buttonModes = [...html.matchAll(/data-show="([^"]+)"/g)].map((m) => m[1]);
+	assert.deepEqual(buttonModes, SHOW_MODES, "data-show buttons match SHOW_MODES exactly");
+
+	// Paint target identity: out is #transcript, imported from state.js, and paintShowFilter paints the show-* classes onto out.
+	assert.match(state, /export const out = document\.getElementById\("transcript"\)/, "out is the #transcript element (state.js)");
+	assert.match(html, /id="transcript"/, "the transcript element exists in index.html");
+	assert.match(app, /import \{[^}]*\bout\b[^}]*\} from "\.\/state\.js"/s, "app.js imports out from state.js");
+	const paintStart = app.indexOf("function paintShowFilter()");
+	assert.ok(paintStart >= 0, "paintShowFilter exists in app.js");
+	const paintEnd = app.indexOf("function applyShowFilter", paintStart);
+	assert.ok(paintEnd > paintStart, "paintShowFilter body ends before applyShowFilter");
+	const paint = app.slice(paintStart, paintEnd);
+	assert.match(paint, /out\.classList\.remove\("show-everything", "show-conversation", "show-problems"\)/, "paint clears every show-* class from out");
+	assert.match(paint, /out\.classList\.add\(showFilterClass\(showFilterMode\)\)/, "paint adds the mapped show class to out");
+
+	// CSS hide lists parsed as sets (the exact-text pins above still pin formatting and order).
+	const isList = (marker) => {
+		const start = css.indexOf(marker);
+		assert.ok(start >= 0, "CSS rule present: " + marker);
+		const from = start + marker.length;
+		const to = css.indexOf(")", from);
+		assert.ok(to > from, "CSS :is list closes: " + marker);
+		return css.slice(from, to).split(",").map((s) => s.trim().replace(/^\.kind-/, "")).sort();
+	};
+	const conversationHidden = isList("#transcript.show-conversation :is(");
+	assert.deepEqual(conversationHidden, ["event", "fold", "note", "subagent", "thinking", "work"], "conversation hide list (failed runs included via plain .kind-work)");
+	const problemsAlwaysHidden = isList("#transcript.show-problems :is(");
+	assert.deepEqual(problemsAlwaysHidden, ["answer", "fold", "note", "spoken", "steer", "thinking", "you"], "problems always-hide list");
+
+	// Conditional problems rules (work/event already exact-pinned above; pin the rest here).
+	assert.match(css, /#transcript\.show-problems \.kind-subagent\[data-report-status="done"\],\n#transcript\.show-problems \.kind-subagent\[data-report-status="finished"\] \{ display: none; \}/, "problems hides finished subagent reports (done and finished statuses)");
+	assert.match(css, /#transcript\.show-conversation \.live-entry, #transcript\.show-problems \.live-entry \{ display: none; \}/, "live wrapper hidden in both filtered modes");
+	assert.doesNotMatch(css, /#transcript\.show-everything/, "everything mode has no CSS hide rules by design");
+
+	// Partition: every KINDS entry is classified in each filtered mode, so a new kind fails here until classified.
+	assert.deepEqual(KINDS.filter((k) => !conversationHidden.includes(k)).sort(), ["answer", "error", "spoken", "steer", "you"], "conversation keeps only the conversational kinds plus error (see ancestry pins below)");
+	assert.deepEqual(KINDS.filter((k) => !problemsAlwaysHidden.includes(k)).sort(), ["error", "event", "subagent", "work"], "problems always-hide list leaves only conditionally-kept kinds");
+	for (const kind of [...conversationHidden, ...problemsAlwaysHidden]) {
+		assert.ok(KINDS.includes(kind), "CSS-listed kind " + kind + " is a renderer kind");
+		assert.equal(kindClass(kind), "kind-" + kind, "kindClass(" + kind + ") round-trips");
+	}
+
+	// error ancestry: error rows are buffered inside kind-work runs, so conversation mode hides them via the run row (and problems keeps them via run-has-error).
+	assert.match(app, /run\.className = "run kind-work"/, "short work rows carry kind-work");
+	assert.match(app, /row\.className = "entry run-row kind-work"/, "run rows carry kind-work");
+	assert.match(app, /row\.className = "entry run-row kind-work" \+ \(summary\.errors > 0 \? " run-has-error" : ""\)/, "run rows carry run-has-error exactly when the run has errors");
+	assert.match(app, /classList\.add\("run-has-error"\)/, "failed short runs are marked run-has-error");
+	assert.match(app, /div\.className = "thinking kind-thinking"/, "live thinking carries kind-thinking (in the conversation hide list)");
+	assert.match(app, /div\.className = "assistant interim kind-note live-text"/, "live interim text carries kind-note (in the conversation hide list)");
 });
