@@ -2,6 +2,8 @@
 // container calls them; the runner never sees audio. Nothing is written to disk. An empty base for a service
 // means that service is off and its calls throw VoiceError.
 
+import { isTurboTtsModel } from "./audio-settings.js";
+
 export class VoiceError extends Error {}
 
 export interface VoiceOptions {
@@ -9,6 +11,7 @@ export interface VoiceOptions {
 	sttBaseUrl: string;
 	sttModel: string;
 	ttsModel: string;
+	ttsVoice?: string;
 	timeoutMs?: number;
 	fetchImpl?: typeof fetch;
 }
@@ -20,6 +23,8 @@ export const MAX_SPEECH_CHARS = 4000;
 export const DEFAULT_TIMEOUT_MS = 360_000;
 // STT clips are short, so transcription gets its own shorter timeout; TTS keeps this.timeoutMs above.
 export const STT_TIMEOUT_MS = 120_000;
+// Enrolling a voice sample is one small upload, so it gets a short timeout of its own.
+export const VOICE_ENROLL_TIMEOUT_MS = 60_000;
 
 // An external (caller) abort gets a distinct AbortError so the voice socket can drop a
 // superseded request silently instead of reporting it as unreachable/timed out (PLAN V0-2).
@@ -155,6 +160,32 @@ export class VoiceClient {
 		return body.text.trim();
 	}
 
+	// The cloned voice to name in speech requests: the enrolled voice, but never for the default
+	// turbo model, whose server rejects a voice field outright (see tests/voice.test.ts).
+	private speechVoice(): string | undefined {
+		const voice = this.opts.ttsVoice?.trim();
+		if (!voice || isTurboTtsModel(this.opts.ttsModel)) return undefined;
+		return voice;
+	}
+
+	// Enrols a voice sample under the configured voice name (the bundled original-Chatterbox sidecar
+	// stores it as a named voice). Best-effort by policy: callers keep the sample and retry later.
+	async enrollVoice(sample: Uint8Array, fileName: string, mime?: string): Promise<void> {
+		this.requireTtsOn();
+		if (sample.length === 0) throw new VoiceError("The voice sample is empty.");
+		if (sample.length > MAX_AUDIO_BYTES) throw new VoiceError("The voice sample is too large.");
+		const form = new FormData();
+		form.append("name", this.opts.ttsVoice?.trim() || "default");
+		form.append("file", new Blob([new Uint8Array(sample)], { type: mime || "application/octet-stream" }), fileName || "voice-sample.wav");
+		await this.call(this.ttsBase, "/voices", { method: "POST", body: form }, VOICE_ENROLL_TIMEOUT_MS);
+	}
+
+	async deregisterVoice(): Promise<void> {
+		this.requireTtsOn();
+		const name = this.opts.ttsVoice?.trim() || "default";
+		await this.call(this.ttsBase, `/voices/${encodeURIComponent(name)}`, { method: "DELETE" }, VOICE_ENROLL_TIMEOUT_MS);
+	}
+
 	// Returns a WAV file (24 kHz mono from chatterbox-turbo).
 	async speak(text: string, signal?: AbortSignal): Promise<Buffer> {
 		this.requireTtsOn();
@@ -164,7 +195,7 @@ export class VoiceClient {
 		const res = await this.call(this.ttsBase, "/v1/audio/speech", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ model: this.opts.ttsModel, input, language: "en", seed: 1, options: {} }),
+			body: JSON.stringify({ model: this.opts.ttsModel, ...(this.speechVoice() ? { voice: this.speechVoice() } : {}), input, language: "en", seed: 1, options: {} }),
 		}, this.timeoutMs, signal);
 		let wav: Buffer;
 		try {
@@ -195,7 +226,7 @@ export class VoiceClient {
 		const res = await this.call(this.ttsBase, "/v1/audio/speech", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ model: this.opts.ttsModel, input, language: "en", seed: 1, options: {}, response_format: "pcm", stream: true }),
+			body: JSON.stringify({ model: this.opts.ttsModel, ...(this.speechVoice() ? { voice: this.speechVoice() } : {}), input, language: "en", seed: 1, options: {}, response_format: "pcm", stream: true }),
 		}, this.timeoutMs, signal);
 		let totalBytes = 0;
 		const emit = (chunk: Uint8Array): void => {

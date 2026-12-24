@@ -172,6 +172,12 @@ export const ttsUrlInput = /** @type {HTMLInputElement | null} */ (document.getE
 export const sttUrlInput = /** @type {HTMLInputElement | null} */ (document.getElementById("stturl"));
 export const ttsEmotionSelect = /** @type {HTMLSelectElement | null} */ (document.getElementById("ttsEmotion"));
 export const audioUrlMsg = document.getElementById("audiomsg2");
+export const ttsModelInput = /** @type {HTMLInputElement | null} */ (document.getElementById("ttsmodel"));
+export const ttsSampleFile = /** @type {HTMLInputElement | null} */ (document.getElementById("ttssamplefile"));
+export const ttsSampleUploadBtn = document.getElementById("ttssampleupload");
+export const ttsSampleDeleteBtn = document.getElementById("ttssampledelete");
+export const ttsSampleMsg = document.getElementById("ttssamplemsg");
+export const ttsSampleStatus = document.getElementById("ttssamplestatus");
 export const keySource = document.getElementById("keysource");
 export const keyInput = /** @type {HTMLInputElement | null} */ (document.getElementById("keyinput"));
 export const keyMsg = document.getElementById("keymsg");
@@ -274,6 +280,7 @@ export const appState = {
 	ttsPending: false,
 	pendingText: null,
 	pendingSpeechTag: "",
+	pendingSpeechVoiceKey: "",
 	ttsLate: false,
 	retiredTtsGen: null,
 	deferredAutoText: null,

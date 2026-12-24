@@ -2,7 +2,7 @@
 // Extracted verbatim from public/app.js (PLAN Voice Card V0-1; no behaviour change).
 // Class D driver (docs/frontend.md): state, elements and cross-module calls are injected
 // by app.js through deps; this module imports no app.js/state.js state.
-import { cleanForSpeech, splitSpeechChunks, applyEmotionTag, speechCacheKey, encodeWav } from "../views/voice-view.js";
+import { cleanForSpeech, splitSpeechChunks, applyEmotionTag, speechCacheKey, speechVoiceKey, speechEmotionTag, encodeWav } from "../views/voice-view.js";
 import { createWorkletSink } from "./player-worklet.js";
 
 // Decode a PCM16 WAV (mono or multi-channel, any sample rate) to mono Int16Array
@@ -379,12 +379,13 @@ function playBytes(samples, text, gen, options = {}) {
 	return true;
 }
 
-function newSpeechSequenceState(text, chunks, samples, auto, fromCache, emotion = "") {
+function newSpeechSequenceState(text, chunks, samples, auto, fromCache, emotion = "", voiceKey = "") {
 	return {
 		gen: ++appState.speechSeqGen, playGen: null, playCgen: null, text, chunks, samples, auto: !!auto, fromCache: !!fromCache, gestureResumed: false,
 		// Emotion tag snapshotted in speakText: every chunk is sent with this tag inside its text, and the
 		// completed sequence is cached under speechCacheKey(text, emotion), never under another tag.
 		emotion: typeof emotion === "string" ? emotion : "",
+		voiceKey: typeof voiceKey === "string" ? voiceKey : "",
 		dead: false, nextToSend: fromCache ? chunks.length : 0, inFlight: -1, nextToPlay: 0, playingIndex: -1, started: false,
 		sinkLive: false, sinkPushed: [], boundaries: [], cumPushed: 0, boundaryIdx: 0, firstSoundMarked: false, repReported: 0, repSynced: false, padded: false,
 	};
@@ -400,7 +401,7 @@ function storeCachedSpeech(state) {
 		if (total > SPEECH_CACHE_MAX_BYTES) return;
 	}
 	appState.cachedSpeech = { text: state.text, samples: state.samples.slice() };
-	appState.cachedSpeechKey = speechCacheKey(state.text, state.emotion);
+	appState.cachedSpeechKey = speechCacheKey(state.text, state.emotion, state.voiceKey || speechVoiceKey(appState.current));
 }
 
 function failSpeechSequence(state) {
@@ -565,6 +566,7 @@ function sendSpeechChunk(state, index) {
 		appState.ttsPending = false;
 		appState.pendingText = null;
 		appState.pendingSpeechTag = "";
+		appState.pendingSpeechVoiceKey = "";
 		appState.ttsLate = false;
 		appState.retiredTtsGen = null;
 		const started = state.started;
@@ -579,6 +581,7 @@ function sendSpeechChunk(state, index) {
 	appState.ttsPending = true;
 	appState.pendingText = state.text;
 	appState.pendingSpeechTag = state.emotion || "";
+	appState.pendingSpeechVoiceKey = state.voiceKey || speechVoiceKey(appState.current);
 	appState.ttsLate = false;
 	appState.retiredTtsGen = null;
 	state.inFlight = index;
@@ -608,15 +611,17 @@ function handleSpeechAudio(audio) {
 		const discardedChunks = appState.deadSpeechChunks;
 		const discardedText = appState.pendingText;
 		const discardedTag = appState.pendingSpeechTag;
+		const discardedVoiceKey = appState.pendingSpeechVoiceKey;
 		appState.pendingText = null;
 		appState.pendingSpeechTag = "";
+		appState.pendingSpeechVoiceKey = "";
 		appState.ttsLate = false;
 		appState.deadSpeechChunks = null;
 		if (discardedChunks === 1 && discardedText) {
 			try {
 				const samples = wavToPcm16(Uint8Array.from(atob(audio), (c) => c.charCodeAt(0)));
 				appState.cachedSpeech = { text: discardedText, samples: [samples] };
-				appState.cachedSpeechKey = speechCacheKey(discardedText, discardedTag);
+				appState.cachedSpeechKey = speechCacheKey(discardedText, discardedTag, discardedVoiceKey || speechVoiceKey(appState.current));
 			} catch {
 				if (!appState.convoOn) setVoiceMsg("The speech server returned audio this browser could not play.");
 			}
@@ -632,6 +637,7 @@ function handleSpeechAudio(audio) {
 		if (state.playGen === null) state.playGen = ++appState.playSeq;
 		appState.pendingText = null;
 		appState.pendingSpeechTag = "";
+		appState.pendingSpeechVoiceKey = "";
 		appState.ttsLate = false;
 		setVoiceMsg("The speech server returned audio this browser could not play.");
 		failSpeechSequence(state);
@@ -640,6 +646,7 @@ function handleSpeechAudio(audio) {
 	state.samples[expected] = samples;
 	appState.pendingText = expected === state.chunks.length - 1 ? null : state.text;
 	if (expected === state.chunks.length - 1) appState.pendingSpeechTag = "";
+	if (expected === state.chunks.length - 1) appState.pendingSpeechVoiceKey = "";
 	setVoiceMsg("");
 	if (state.playingIndex < 0 && state.nextToPlay === expected) playSpeechChunk(state, expected);
 	else if (sink && sinkMode === "worklet" && activeCtx && activeCtx.kind === "seq" && activeCtx.state === state) pushChunkToSink(state, expected);
@@ -650,7 +657,7 @@ function handleSpeechAudio(audio) {
 // The current TTS emotion tag from the settings payload (the same client-side state that carries ttsUrl/
 // sttUrl), snapshotted at speakText start so a settings change mid-sequence cannot retag later chunks.
 function snapshotTtsEmotion() {
-	return typeof appState.current?.ttsEmotion === "string" ? appState.current.ttsEmotion : "";
+	return speechEmotionTag(appState.current);
 }
 
 function flushStream(st) {
@@ -705,13 +712,14 @@ function speakText(text, auto = false) {
 	const clean = cleanForSpeech(text);
 	if (!clean) return false;
 	const emotion = snapshotTtsEmotion();
+	const voiceKey = speechVoiceKey(appState.current);
 	const chunks = splitSpeechChunks(clean, SPEECH_CHUNK_CHARS);
 	if (appState.cachedSpeech && appState.cachedSpeech.text === clean && Array.isArray(appState.cachedSpeech.samples) && appState.cachedSpeech.samples.length === chunks.length) {
-		if (appState.cachedSpeechKey === speechCacheKey(clean, emotion)) {
+		if (appState.cachedSpeechKey === speechCacheKey(clean, emotion, voiceKey)) {
 			// Cache hit: replay the complete sequence through the same player, with zero sends.
 			const cachedSamples = appState.cachedSpeech.samples.slice();
 			invalidateSpeechSequence();
-			const state = newSpeechSequenceState(clean, chunks, cachedSamples, auto, true, emotion);
+			const state = newSpeechSequenceState(clean, chunks, cachedSamples, auto, true, emotion, voiceKey);
 			appState.speechSeqState = state;
 			playSpeechChunk(state, 0);
 			return true;
@@ -737,7 +745,7 @@ function speakText(text, auto = false) {
 	}
 	invalidateSpeechSequence(); // supersede any previous playback sequence (its element keeps playing until chunk 0 lands)
 	appState.deadSpeechChunks = null;
-	const state = newSpeechSequenceState(clean, chunks, new Array(chunks.length).fill(null), auto, false, emotion);
+	const state = newSpeechSequenceState(clean, chunks, new Array(chunks.length).fill(null), auto, false, emotion, voiceKey);
 	appState.speechSeqState = state;
 	return sendSpeechChunk(state, 0);
 }

@@ -54,8 +54,26 @@ export function applyEmotionTag(text, tag) {
 
 // Replay-cache key for a piece of speech text under an emotion tag: the same text under different tags
 // keys differently (and an unknown tag keys like no tag), so wrong-emotion audio is never replayed.
-export function speechCacheKey(text, tag) {
-	return JSON.stringify([canonicalEmotionTag(tag), String(text ?? "")]);
+export function speechCacheKey(text, tag, voiceKey = "") {
+	return JSON.stringify([canonicalEmotionTag(tag), String(text ?? ""), String(voiceKey ?? "")]);
+}
+
+// Replay-cache voice key from the settings payload: the resolved TTS model plus "default" only when a
+// cloned voice sample is enrolled on a non-turbo model, so changing either drops stale replays.
+export function speechVoiceKey(current) {
+	const rawModel = current && typeof current.ttsModel === "string" ? current.ttsModel.trim() : "";
+	const model = rawModel || "chatterbox-turbo";
+	const sample = current ? current.ttsVoiceSample : null;
+	const voice = sample && sample.enrolled === true && model.toLowerCase() !== "chatterbox-turbo" ? "default" : "";
+	return model + "|" + voice;
+}
+
+// Voice-style tag for a settings payload: emotion tags are a default-turbo-server feature, so with any
+// other model the tag is suppressed (the original model would speak "[happy]" literally).
+export function speechEmotionTag(current) {
+	const rawModel = current && typeof current.ttsModel === "string" ? current.ttsModel.trim() : "";
+	if (rawModel && rawModel.toLowerCase() !== "chatterbox-turbo") return "";
+	return canonicalEmotionTag(current ? current.ttsEmotion : "");
 }
 
 // Text to read aloud. Code blocks are replaced by a short note; markdown marks are dropped, as are any

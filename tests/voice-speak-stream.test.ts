@@ -49,13 +49,14 @@ function wav(pcm: Uint8Array, opts: { sampleRate?: number; channels?: number; bi
 	return out;
 }
 
-function clientWith(fetchImpl: typeof fetch): { client: VoiceClient; bodies: string[] } {
+function clientWith(fetchImpl: typeof fetch, overrides: { ttsModel?: string; ttsVoice?: string } = {}): { client: VoiceClient; bodies: string[] } {
 	const bodies: string[] = [];
 	const client = new VoiceClient({
 		ttsBaseUrl: "http://tts.example",
 		sttBaseUrl: "",
 		sttModel: "stt",
-		ttsModel: "tts-model",
+		ttsModel: overrides.ttsModel ?? "tts-model",
+		...(overrides.ttsVoice !== undefined ? { ttsVoice: overrides.ttsVoice } : {}),
 		fetchImpl: (async (input: unknown, init?: RequestInit) => {
 			bodies.push(String(init?.body ?? ""));
 			return fetchImpl(input as string, init);
@@ -85,6 +86,19 @@ test("speakStream: WAV answer with extra RIFF chunks yields exact PCM and asks f
 	assert.equal(sent.response_format, "pcm");
 	assert.equal(sent.stream, true);
 	assert.equal(sent.input, "Hello there.");
+});
+
+test("speakStream: turbo sends no voice field even with a cloned voice; a clone model sends voice: default", async () => {
+	const turbo = clientWith(async () => streamResponse([wav(pcmBytes(4))], "audio/wav"), { ttsModel: "chatterbox-turbo", ttsVoice: "default" });
+	await turbo.client.speakStream("Hello there.", () => {});
+	const turboSent = JSON.parse(turbo.bodies[0] ?? "{}") as Record<string, unknown>;
+	assert.equal(turboSent.response_format, "pcm");
+	assert.equal("voice" in turboSent, false, "chatterbox-turbo rejects a voice field (500)");
+	const clone = clientWith(async () => streamResponse([wav(pcmBytes(4))], "audio/wav"), { ttsModel: "chatterbox", ttsVoice: "default" });
+	await clone.client.speakStream("Hello there.", () => {});
+	const cloneSent = JSON.parse(clone.bodies[0] ?? "{}") as Record<string, unknown>;
+	assert.equal(cloneSent.model, "chatterbox");
+	assert.equal(cloneSent.voice, "default");
 });
 
 test("speakStream: PCM answer is forwarded chunk by chunk", async () => {

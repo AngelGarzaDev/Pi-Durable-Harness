@@ -368,3 +368,70 @@ test("a timeout while reading an error body maps to the took-too-long VoiceError
 	const v = new VoiceClient(opts("http://example.invalid/", "http://example.invalid/", { fetchImpl }));
 	await assert.rejects(v.speak("hello"), (e: unknown) => e instanceof VoiceError && (e as Error).message === "The speech server took too long to respond.");
 });
+test("speak: the default turbo model never sends a voice field, even with a cloned voice configured", async () => {
+	const fake = await fakeServer(() => ({ type: "audio/wav", body: wavStub }));
+	try {
+		const v = new VoiceClient(opts(fake.base, fake.base, { ttsVoice: "default" }));
+		await v.speak("Hello.");
+		const sent = JSON.parse(fake.seen[0]!.body.toString("utf8")) as Record<string, unknown>;
+		assert.equal(sent.model, "chatterbox-turbo");
+		assert.equal("voice" in sent, false, "chatterbox-turbo rejects a voice field (500)");
+	} finally { await fake.close(); }
+});
+
+test("speak: a non-turbo model with an enrolled voice sends voice: default", async () => {
+	const fake = await fakeServer(() => ({ type: "audio/wav", body: wavStub }));
+	try {
+		const v = new VoiceClient(opts(fake.base, fake.base, { ttsModel: "chatterbox", ttsVoice: "default" }));
+		await v.speak("Hello.");
+		const sent = JSON.parse(fake.seen[0]!.body.toString("utf8")) as Record<string, unknown>;
+		assert.equal(sent.model, "chatterbox");
+		assert.equal(sent.voice, "default");
+	} finally { await fake.close(); }
+});
+
+test("speak: a non-turbo model without an enrolled voice sends no voice field", async () => {
+	const fake = await fakeServer(() => ({ type: "audio/wav", body: wavStub }));
+	try {
+		const v = new VoiceClient(opts(fake.base, fake.base, { ttsModel: "chatterbox" }));
+		await v.speak("Hello.");
+		const sent = JSON.parse(fake.seen[0]!.body.toString("utf8")) as Record<string, unknown>;
+		assert.equal("voice" in sent, false);
+	} finally { await fake.close(); }
+});
+
+test("enrollVoice posts the sample as multipart name+file to /voices; an empty sample is refused", async () => {
+	const fake = await fakeServer(() => ({ type: "application/json", body: Buffer.from("{}") }));
+	try {
+		const v = new VoiceClient(opts(fake.base, fake.base, { ttsModel: "chatterbox", ttsVoice: "default" }));
+		await v.enrollVoice(new Uint8Array([82, 73, 70, 70, 0, 0, 0, 0, 87, 65, 86, 69]), "sample.wav", "audio/wav");
+		assert.equal(fake.seen[0]!.url, "/voices");
+		assert.equal(fake.seen[0]!.method, "POST");
+		assert.match(fake.seen[0]!.type, /multipart\/form-data/);
+		const body = fake.seen[0]!.body.toString("latin1");
+		assert.match(body, /name="name"\r\n\r\ndefault/);
+		assert.match(body, /filename="sample\.wav"/);
+		await assert.rejects(v.enrollVoice(new Uint8Array(0), "sample.wav"), (e: unknown) => e instanceof VoiceError && /empty/.test((e as Error).message));
+	} finally { await fake.close(); }
+});
+
+test("speak: the turbo model name is matched case-insensitively for the voice field", async () => {
+	const fake = await fakeServer(() => ({ type: "audio/wav", body: wavStub }));
+	try {
+		const v = new VoiceClient(opts(fake.base, fake.base, { ttsModel: "Chatterbox-Turbo", ttsVoice: "default" }));
+		await v.speak("Hello.");
+		const sent = JSON.parse(fake.seen[0]!.body.toString("utf8")) as Record<string, unknown>;
+		assert.equal("voice" in sent, false, "a capitalised turbo name must not send the clone voice");
+	} finally { await fake.close(); }
+});
+
+test("deregisterVoice deletes the named voice from /voices", async () => {
+	const fake = await fakeServer(() => ({ type: "application/json", body: Buffer.from("{}") }));
+	try {
+		const v = new VoiceClient(opts(fake.base, fake.base, { ttsModel: "chatterbox", ttsVoice: "default" }));
+		await v.deregisterVoice();
+		assert.equal(fake.seen[0]!.method, "DELETE");
+		assert.equal(fake.seen[0]!.url, "/voices/default");
+	} finally { await fake.close(); }
+});
+

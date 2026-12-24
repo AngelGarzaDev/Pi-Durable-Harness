@@ -1,7 +1,7 @@
 // Browser voice helpers (public/views/voice-view.js): text cleaned for speech, auto-read decisions, WAV encoding.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyEmotionTag, autoReadStep, cleanForSpeech, EMOTION_TAGS, encodeWav, speechCacheKey, splitSpeechChunks, stripEmotionTags, vadStep, VAD_RMS_THRESHOLD, VAD_ARM_MS, VAD_SILENCE_MS, VAD_POLL_MS } from "../public/views/voice-view.js";
+import { applyEmotionTag, autoReadStep, cleanForSpeech, EMOTION_TAGS, encodeWav, speechCacheKey, speechVoiceKey, speechEmotionTag, splitSpeechChunks, stripEmotionTags, vadStep, VAD_RMS_THRESHOLD, VAD_ARM_MS, VAD_SILENCE_MS, VAD_POLL_MS } from "../public/views/voice-view.js";
 
 test("cleanForSpeech drops code blocks and markdown marks", () => {
 	assert.equal(cleanForSpeech("Run **this**:\n```bash\nrm -rf /\n```\n- `ok`  # Title"), "Run this: code omitted - ok Title");
@@ -55,6 +55,30 @@ test("speechCacheKey separates tags (and unknown tags key like no tag)", () => {
 	assert.notEqual(speechCacheKey("Hello", "happy"), speechCacheKey("Hello", ""));
 	assert.equal(speechCacheKey("Hello", "bogus"), speechCacheKey("Hello", ""));
 	assert.notEqual(speechCacheKey("Hello", ""), speechCacheKey("Other", ""));
+});
+
+test("speechVoiceKey: the turbo comparison is case-insensitive", () => {
+	const enrolled = { enrolled: true };
+	assert.equal(speechVoiceKey({ ttsModel: "Chatterbox-Turbo", ttsVoiceSample: enrolled }), "Chatterbox-Turbo|");
+});
+
+test("speechEmotionTag: emotion tags are kept only for the turbo (or unset) model", () => {
+	assert.equal(speechEmotionTag({ ttsModel: "chatterbox-turbo", ttsEmotion: "happy" }), "happy");
+	assert.equal(speechEmotionTag({ ttsModel: "Chatterbox-Turbo", ttsEmotion: "happy" }), "happy");
+	assert.equal(speechEmotionTag({ ttsModel: "chatterbox", ttsEmotion: "happy" }), "", "a non-turbo model would speak the tag literally");
+	assert.equal(speechEmotionTag({ ttsEmotion: "happy" }), "happy", "an unset model resolves to turbo");
+	assert.equal(speechEmotionTag({ ttsModel: "chatterbox" }), "");
+});
+
+test("speechCacheKey: the voice key separates cached speech per model/voice; speechVoiceKey omits the clone voice for turbo", () => {
+	assert.equal(speechCacheKey("Hello", ""), speechCacheKey("Hello", "", ""));
+	assert.notEqual(speechCacheKey("Hello", "", "chatterbox|default"), speechCacheKey("Hello", "", "chatterbox-turbo|"));
+	const enrolled = { fileName: "sample.wav", ext: "wav", bytes: 12, uploadedAt: "2026-01-01T00:00:00.000Z", enrolled: true };
+	assert.equal(speechVoiceKey({ ttsModel: "chatterbox-turbo", ttsVoiceSample: enrolled }), "chatterbox-turbo|");
+	assert.equal(speechVoiceKey({ ttsModel: "chatterbox", ttsVoiceSample: enrolled }), "chatterbox|default");
+	assert.equal(speechVoiceKey({ ttsModel: "chatterbox", ttsVoiceSample: { ...enrolled, enrolled: false } }), "chatterbox|");
+	assert.equal(speechVoiceKey({ ttsModel: "chatterbox" }), "chatterbox|");
+	assert.equal(speechVoiceKey({}), "chatterbox-turbo|");
 });
 
 test("splitSpeechChunks: empty and whitespace-only input gives no chunks; short text is one chunk", () => {
