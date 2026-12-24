@@ -1,6 +1,8 @@
 # STATE
 
-## agent_c (2026-12-24) — CHAT-REORDER + GH-TAG-REMOVE ready to push/PR (branch agent/c-chat-reorder, claimed e0e1f2f + 1cc5ff4 on origin/agent/shared-claims 2026-12-24)
+## agent_c (2026-12-24) — CHAT-REORDER + GH-TAG-REMOVE CLOSED (PR #649 merged c865cfd, pinned 74d4b9c, CI green)
+
+- Closed: PR #649 merged c865cfded43586e2ea8f790fb815438a9a408afb (pinned head 74d4b9c3ebfc5594e371f8394d0ae558e9e1f0c4), CI green (test + compose-config) on the pinned head; verified ancestor of origin/main. Both claims released (c965eed on origin/agent/shared-claims, verified after fetch; CACHE-LOG agent_b untouched). Two main-merges landed during review (EVERYTHING-OPEN PR #646/#647, FOLDER-ACTIVITY PR #648/#650); docs conflicts keep-both, working-view test conflict merged keeping FOLDER-ACTIVITY per-chat asserts with the ordering clause re-pointed to h.title; targeted 174/174 on the merged tree before the final push.
 
 - Current task: owner feature request verbatim "Feature Request: I would like to be able to drag and drop chats within a folder to reorder them." Claimed CHAT-REORDER in CLAIMS.md (verified on origin/agent/shared-claims e0e1f2f); branch agent/c-chat-reorder off origin/main da20c66 in .worktrees/agent_c. PLAN card drafted at top of PLAN.md ([~] agent_c), semantics/storage to be finalised against the server researcher map before coding.
 - Done so far: checkout created + npm ci; docs read (WORKFLOW/RULES/STATE/PLAN/package); client-sidebar researcher report received and recorded FIRST in NOTES.md (2026-12-24 entry): hook point public/app.js:2211-2282, mirror folder drag app.js:2170-2206, namespaced drag payload needed so folder drop (app.js:2193) ignores chat drags, drop must compute over the full group not the CHAT_PREVIEW_COUNT=3 subset.
@@ -8,7 +10,7 @@
 - Gates so far: after reviewer fixes: core targeted 126/126, broader targeted 162/162 + sidebar-view/chats/working-sidebar/ws-handler-replies 52/52; full npm test 2375 = 2317 pass / 22 fail / 36 skipped = exact known container baseline (22 names bwrap/runner-boot environment; +4 new tests all pass). Local typecheck panics without /proc (documented; CI authoritative).
 - Reviewer fixes applied (APPROVE-WITH-NOTES recorded FIRST in NOTES; fixes entry follows it): non-array chats refused, delete handler uses plan.chatOrder, Set dedupe in cleaner, PLAN multi-client wording corrected, prune test with real tmpdir, rename/delete handler wiring tests with fake ctx.
 - GH-TAG-REMOVE done (in second commit, pending): badge block + .grant-badge CSS removed, working-view pins flipped same-strength; targeted 83/83; full 2375 = 2317/22/36 baseline.
-- In flight: none. Next step: commit GH-TAG-REMOVE (named files only), push agent/c-chat-reorder, PR to main at pinned head with CI green, merge both cards; then release both claims and closeout PR ticks both PLAN items.
+- In flight: none. This closeout PR ticks both PLAN items [x] and records the merge. Next step: none for these cards — owner redeploys from main by hand.
 - How to run/test: targeted node --import tsx --test tests/chat-order.test.ts tests/sidebar-ui.test.ts tests/sidebar-view.test.ts tests/folder-pins-ui.test.ts tests/folder-pins.test.ts tests/protocol.test.ts (extend as the design lands); full npm test vs 22 known container fails; typecheck CI-authoritative (local tsgo /proc panic per RULES).
 - Known failures: none new expected.
 - Needs the user: nothing new. (Standing: owner redeploys from main by hand — merges never deploy; prod 8787/8790 untouched; agent_c Docker slots pi-durable-web-c:18789 / pi-durable-web-c-2:18889 unused so far.)
