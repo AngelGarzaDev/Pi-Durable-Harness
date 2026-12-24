@@ -3,7 +3,7 @@
 ## agent_b (2026-12-24) — NOTE-MARKER in flight (branch agent/b-note-marker, claimed a44eefd on origin/agent/shared-claims)
 
 - Current task: CACHE card NOTE-MARKER (docs/agents/cards/CACHE.md lines 45-82; bug docs/bugs/note-takes-claude-cache-marker.md, severity medium — high on Claude). Build per card: new src/extensions/billion-context/cache-marker.ts moveCacheMarkerOffNotes (verbatim helper in card) plus a beforeProviderRequest hook beside beforeRequest in billion-context/nudge.ts (Claude only by construction: no cache_control marker, payload untouched). Test-first in new tests/cache-marker.test.ts.
-- In flight: none yet — orienting in nudge.ts hooks and installed pi-durable hook signatures next; independent reviewer after impl commit, verdict recorded FIRST in NOTES.md.
+- In flight: independent reviewer delegate (foreground) on full branch diff origin/main...HEAD (2b2bc44 docs, 2c2d6ed failing tests, 2730cc6 impl+bug+NOTES, plus this docs commit); record verdict FIRST in NOTES.md when it returns. Gates so far: cache-marker + bc-* suites 144/144 exit 0 (10 new tests; red before impl was module-not-found).
 - How to run/test: in .worktrees/agent_b — targeted node --import tsx --test tests/cache-marker.test.ts plus bc-* suites; full npm test vs 22 known container baseline (2417 tests at ANSWER-CAP closeout). Typecheck CI-authoritative (no local tsc). Owner check after redeploy (Claude only): in a chat with a saved rule, CACHE-LOG cacheRead should grow each round instead of staying flat.
 - Known failures: none new (22 container-baseline fails only).
 - Needs the user: nothing new. Standing: merges deploy nothing, owner redeploys by hand; prod 8787/8790 untouched; DOC-SIZES archive debt stands (unchecked PLAN item, not bundled).
