@@ -285,6 +285,13 @@
 - LOW-3/INFO accepted as recorded in reviewer entry (stale [~] markers are read-only history; naming follows precedent).
 - Gates: no-line-lost re-check + wc in fixes commit; full npm test before PR. Next: commit, push, PR, CI, merge, closeout, release claim 32ddbc9; then CHILD-SETTINGS follow-up.
 
+## agent_b (2026-12-24) — CHILD-CONTROLS impl decisions (branch agent/b-child-controls)
+
+- Honest refusal in src/ws/handlers-settings.ts for task-owned subagent chats (conversationIndex taskOwned OR subagentParents entry, mirroring CHILD-SETTINGS applyChat detection; a pruned-parent child still has its taskOwned index record so refusal still fires): chat-model, thinking, delegates, keep-going and chat-instructions refuse via sendResult ok:false before any store write or applyChat, with fork as workaround in the message.
+- Billion-context: only the `on` toggle refused (applyChat reads the parent switch); protection-only patches allowed because BC hooks resolve protection per conversation id at request time (harness protection resolver configFor(id); nudge/tools statusOf), pinned by test.
+- Scope beyond the reviewer list: chat-instructions included (same inert class: child branch discards instructions; own-id write + success reply would mislead). Review handler deliberately unchanged (reviews store read per conversation id). Global settings.set unchanged (applyToAll legitimately reaches children extensions/cwd per CHILD-SETTINGS).
+- Gates at impl: ws-handler-replies + ws-router 88/88 exit 0 (8 new tests: 7 refusals red before impl, protection-only allowed, normal-chat control). Full gate + independent reviewer next.
+
 ## agent_b (2026-12-24) — DOC-SIZES CLOSED: PR #666 merged
 
 - PR #666 merged 2ab9c49685634ec74af8399cde432fef83c6c946 at pinned head 5de45d866dc14b9b26edbff1018d86b6568e421c (CI test+compose-config success; merge and pinned head verified ancestors of origin/main). Delivered: rule-10 archive of oldest whole PLAN/STATE/NOTES entries to archive/PLAN-2026-12a.md, STATE-2026-12b.md, NOTES-2026-12e.md (pure moves, no-line-lost verified on both archive passes, lost=0), sizes at merge PLAN 38643 / STATE 19362 / NOTES 98324 bytes under two-thirds targets, reviewer APPROVE-WITH-NOTES with trailing-newline + RULES wording fixes applied, full gate 2466 = 2408 pass / 22 fail / 36 skipped exact baseline. This closeout PR ticks DOC-SIZES and the CACHE section header; claim 32ddbc9 released separately on agent/shared-claims after merge. Merging deploys nothing; owner redeploys production by hand. Owner checks owed after redeploy: NOTE-MARKER Claude cacheRead growth in a saved-rule chat; EVERYTHING-OPEN manual check from earlier still owed.
