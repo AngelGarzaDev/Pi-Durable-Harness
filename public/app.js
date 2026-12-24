@@ -2162,7 +2162,7 @@ function renderChats(chats, granted, pinned, chatOrder) {
 			// spinning ring for each working chat, a blinking dot for each chat waiting on
 			// the user (per-chat attention wins over working for the same chat; expanded
 			// folders already show each chat's own row marker).
-			const activityChats = folderActivityChats(group.chats, appState.workingById, appState.attentionById);
+			const activityChats = folderActivityChats(group.chats, appState.workingById, appState.attentionById, appState.unreadById);
 			if (hasFolder) {
 				const row = document.createElement("div");
 				row.className = "folder-row";
@@ -2184,7 +2184,7 @@ function renderChats(chats, granted, pinned, chatOrder) {
 				if (isCollapsed && activityChats.length) {
 					for (const activity of activityChats) {
 						const dot = document.createElement("span");
-						dot.className = activity.kind === "attention" ? "folder-attention-dot" : "folder-working-spinner";
+						dot.className = activity.kind === "attention" ? "folder-attention-dot" : activity.kind === "working" ? "folder-working-spinner" : "folder-unread-dot";
 						dot.title = (activity.chat.title || "Chat") + " \u2014 " + activity.label;
 						dot.setAttribute("aria-hidden", "true");
 						h.append(dot);
