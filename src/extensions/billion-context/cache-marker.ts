@@ -12,18 +12,19 @@ function firstText(m: Msg): string {
 	const b = Array.isArray(m.content) ? (m.content[0] as Rec | undefined)?.text : m.content;
 	return typeof b === "string" ? b : "";
 }
-const isNote = (m: Msg) => m.role === "user" && NOTE.test(firstText(m));
+const isNote = (m: Msg) => !!m && m.role === "user" && NOTE.test(firstText(m));
 
 /** Moves the Claude cache marker from a request-only note to the last block before it. Undefined = leave the body alone. */
 export function moveCacheMarkerOffNotes(payload: unknown): unknown | undefined {
 	const messages = (payload as { messages?: unknown } | null)?.messages;
 	if (!Array.isArray(messages)) return undefined;
-	const at = (messages as Msg[]).findLastIndex((m) => Array.isArray(m.content) && m.content.some((b) => (b as Rec)?.cache_control));
+	const at = (messages as Msg[]).findLastIndex((m) => !!m && Array.isArray(m.content) && m.content.some((b) => (b as Rec)?.cache_control));
 	if (at < 1 || !isNote(messages[at])) return undefined;
 	let to = at - 1;
-	while (to >= 0 && (isNote(messages[to]) || (Array.isArray(messages[to].content) && messages[to].content.length === 0))) to--;
+	while (to >= 0 && (messages[to] == null || isNote(messages[to]) || (Array.isArray(messages[to].content) && messages[to].content.length === 0))) to--;
 	if (to < 0) return undefined;
 	const target = messages[to] as Msg;
+	if (typeof target.content !== "string" && !Array.isArray(target.content)) return undefined;
 	const blocks: Rec[] = typeof target.content === "string" ? [{ type: "text", text: target.content }] : [...(target.content as Rec[])];
 	const last = blocks.at(-1);
 	if (!last || !MARKABLE.has(String(last.type))) return undefined;

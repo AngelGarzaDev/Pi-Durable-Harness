@@ -395,8 +395,9 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 			// NOTE-MARKER: pi-ai stamps cache_control on the last block of the last user/system
 			// message, which is the request-only note whenever one is sent — and the note is absent
 			// next request, so Claude would never read the cache. Move the marker to the last block
-			// before the note (cache-marker.ts). Non-Claude bodies carry no cache_control and are
-			// returned untouched, so Muse/OpenAI requests do not change.
+			// before the note (cache-marker.ts). Bodies without cache_control are returned
+			// untouched, so default Muse/OpenAI requests do not change; Anthropic-format
+			// cache_control under another API (e.g. OpenRouter Claude completions) gets the same move.
 			beforeProviderRequest: ({ payload }) => {
 				const next = moveCacheMarkerOffNotes(payload);
 				return next === undefined ? undefined : { payload: next };

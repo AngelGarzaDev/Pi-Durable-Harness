@@ -15,7 +15,7 @@ const countMarkers = (payload: any): number => (payload.messages as any[]).flatM
 const lastBlock = (m: any): any => (Array.isArray(m.content) ? m.content[m.content.length - 1] : undefined);
 
 test("note last: marker moves to the block before it, count preserved, other fields kept", () => {
-	const payload: any = { model: "claude-x", stream: true, messages: [user([txt("first"), txt("second", true)]), bcNote(true)] };
+	const payload: any = { model: "claude-x", stream: true, messages: [user([txt("first"), txt("second")]), bcNote(true)] };
 	const next: any = moveCacheMarkerOffNotes(payload);
 	assert.ok(next, "a rewritten payload is returned");
 	assert.notEqual(next, payload, "a new payload object is returned");
@@ -30,7 +30,7 @@ test("note last: marker moves to the block before it, count preserved, other fie
 });
 
 test("empty trailing system effort message does not block the move", () => {
-	const payload: any = { messages: [user([txt("real", true)]), bcNote(true), { role: "system", content: [] }] };
+	const payload: any = { messages: [user([txt("real")]), bcNote(true), { role: "system", content: [] }] };
 	const next: any = moveCacheMarkerOffNotes(payload);
 	assert.ok(next);
 	assert.deepEqual(lastBlock(next.messages[0]).cache_control, CC, "marker on the real block");
@@ -40,7 +40,7 @@ test("empty trailing system effort message does not block the move", () => {
 });
 
 test("two notes (billion-context then delegate-budget): marker skips both to the last real block", () => {
-	const payload: any = { messages: [user([txt("real", true)]), bcNote(false), budgetNote(true)] };
+	const payload: any = { messages: [user([txt("real")]), bcNote(false), budgetNote(true)] };
 	const next: any = moveCacheMarkerOffNotes(payload);
 	assert.ok(next);
 	assert.deepEqual(lastBlock(next.messages[0]).cache_control, CC);
@@ -73,7 +73,8 @@ test("marker on a real last message with no note after it: untouched", () => {
 test("a real user message merely mentioning [billion-context] is not treated as a note", () => {
 	const mention = user([txt("I saw [billion-context] in the logs yesterday", true)]);
 	assert.equal(moveCacheMarkerOffNotes({ messages: [user([txt("older")]), mention] }), undefined, "mention carrying the marker stays");
-	const payload: any = { messages: [mention, bcNote(true)] };
+	const mentionPlain = user([txt("I saw [billion-context] in the logs yesterday")]);
+	const payload: any = { messages: [mentionPlain, bcNote(true)] };
 	const next: any = moveCacheMarkerOffNotes(payload);
 	assert.ok(next, "a true note after a mention still moves the marker");
 	assert.equal(lastBlock(next.messages[0]).cache_control, CC, "marker lands on the mentioning (real) message");
@@ -89,6 +90,33 @@ test("non-markable last block before the note: untouched", () => {
 	assert.equal(moveCacheMarkerOffNotes(payload), undefined);
 });
 
+test("tool_result target before the note receives the marker", () => {
+	const toolResult: any = { role: "toolResult", toolCallId: "t1", toolName: "bash", content: [{ type: "text", text: "search output" }] };
+	const payload: any = { messages: [toolResult, bcNote(true)] };
+	const next: any = moveCacheMarkerOffNotes(payload);
+	assert.ok(next);
+	assert.deepEqual(lastBlock(next.messages[0]).cache_control, CC, "marker lands on the tool_result text block");
+	assert.equal(countMarkers(next), 1);
+});
+
+test("re-running on an already-moved payload is a no-op", () => {
+	const payload: any = { messages: [user([txt("real")]), bcNote(true)] };
+	const once: any = moveCacheMarkerOffNotes(payload);
+	assert.ok(once);
+	assert.equal(moveCacheMarkerOffNotes(once), undefined, "second run leaves the moved payload alone");
+});
+
+test("malformed elements return undefined instead of throwing", () => {
+	const nullTarget: any = { messages: [user(null), bcNote(true)] };
+	assert.doesNotThrow(() => moveCacheMarkerOffNotes(nullTarget));
+	assert.equal(moveCacheMarkerOffNotes(nullTarget), undefined);
+	const objectTarget: any = { messages: [user({ text: "x" }), bcNote(true)] };
+	assert.equal(moveCacheMarkerOffNotes(objectTarget), undefined);
+	const nullElement: any = { messages: [null, user([txt("real")]), bcNote(true)] };
+	const next: any = moveCacheMarkerOffNotes(nullElement);
+	assert.ok(next, "null element before the note is skipped like an empty one");
+	assert.deepEqual(lastBlock(next.messages[1]).cache_control, CC);
+});
 test("wiring: nudge.ts registers beforeProviderRequest using moveCacheMarkerOffNotes", () => {
 	const src = readFileSync(new URL("../src/extensions/billion-context/nudge.ts", import.meta.url), "utf8");
 	assert.ok(src.includes("beforeProviderRequest"), "beforeProviderRequest hook registered");
