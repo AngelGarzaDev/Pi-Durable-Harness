@@ -2,7 +2,7 @@
 
 Finished Nov-Dec 2026 sections and done cards are archived read-only in docs/agents/archive/PLAN-2026-11-and-12.md.
 
-## FOLDER-FILES — browse a folder directory, upload and download from the file browser (owner 2026-12-24) [~] agent_a agent/a-folder-files — claimed 6c38474 on origin/agent/shared-claims 2026-12-24
+## FOLDER-FILES — browse a folder directory, upload and download from the file browser (owner 2026-12-24) [x] agent_a agent/a-folder-files — MERGED PR #668 (merge f788766945505f8de5f74514442ee1e0ee882c8f, pinned 857366ea1be46074477e48b229127904d5477f5e; merge-update onto main 49ec775, CI test+compose-config success at pinned head after JSDoc cast fix); claim released b789b62c62cc31749102e08d1e154509c5e4e32f on origin/agent/shared-claims
 
 **FOLDER-FILES.** Depends: nothing. Owner request verbatim: "I would like to be able to browse a folder's directory and upload and download files directly from that file browser."
 
