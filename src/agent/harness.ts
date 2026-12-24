@@ -29,7 +29,7 @@ import { KeepGoingSettings, keepGoingExtension } from "./keep-going-hook.js";
 import { providerRequestLogExtension } from "../extensions/provider-request-log/extension.js";
 import { KEEP_GOING_PROMPT } from "./keep-going.js";
 import { BillionContextSettings } from "../extensions/billion-context/settings.js";
-import { billionContextExtension, billionContextOffStub } from "../extensions/billion-context/extension.js";
+import { billionContextExtension, billionContextOffStub, makeEnforcementRegistry } from "../extensions/billion-context/extension.js";
 import { ACP_RULE_TOOL_NAME, ACP_STATUS_TOOL_NAME, COMPRESS_TOOL_NAME, DECOMPRESS_TOOL_NAME } from "../extensions/billion-context/tools.js";
 import { RETRIEVE_TOOL_NAME, SEARCH_TOOL_NAME } from "../extensions/billion-context/search.js";
 import { DelegateSettings } from "../extensions/delegate/settings.js";
@@ -155,10 +155,13 @@ export async function openHarness(options: OpenHarnessOptions) {
 	const billionContext = harnessSettings?.billionContext ?? new BillionContextSettings(config.dataDir);
 	// Each chat's context limit, set by applySettings; the automatic nudge reads it (src/billion-context/nudge.ts).
 	const contextLimits = new Map<number, number>();
+	// TOOL-LOSS Cards 2-3: shared enforcement registry (locked state for the notice/unlock).
+	const enforcement = makeEnforcementRegistry();
 	const liveConversations = new Map<number, Conversation>();
 	registry.install(
 		billionContextExtension({
 			contextLimit: (id) => contextLimits.get(id),
+			enforcement,
 			protection: (id) => billionContext.configFor(id),
 			onEnforceFallback: async (id, context) => {
 				const conv = liveConversations.get(id);
@@ -284,7 +287,7 @@ export async function openHarness(options: OpenHarnessOptions) {
 	const billionContextFunnel: ToolRegistration[] = registry.snapshot().tools().filter(({ tool }) => BILLION_CONTEXT_FUNNEL_NAMES.includes(tool.name)).map(({ tool }) => tool);
 	// secretKeys reports raw Docker secret-file presence (the env fallback after a stored key is cleared);
 	// an imported file key itself reads as a stored/"browser" key through credentials (providerStatus).
-	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts: delegateBundle.counts, contextLimits, liveConversations, credentials, secretStore, searchSettings, customProviders, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, githubPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel, billionContextFunnel };
+	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts: delegateBundle.counts, contextLimits, enforcement, liveConversations, credentials, secretStore, searchSettings, customProviders, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, githubPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel, billionContextFunnel };
 }
 
 // Chat models the browser can pick, from the pi-ai catalog. With a provider, only that provider is searched;

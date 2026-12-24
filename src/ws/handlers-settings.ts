@@ -13,6 +13,7 @@ import { clampMaxContinues } from "../agent/keep-going.js";
 import { checkSettings, isThinkingLevel, providerOf, resolveLanAllowSave, saveGitRemote, saveSettings, type ChatSettings } from "../chats/settings.js";
 import { egressAllowFilePath, restoreEgressAllowFile, snapshotEgressAllowFile, writeEgressAllowFile } from "../lib/egress-allow-file.js";
 import { sendResult } from "./errors.js";
+import { unlockEnforcement } from "../extensions/billion-context/nudge.js";
 import type { AppContext } from "../app-context.js";
 import type { WsHandler } from "./session.js";
 
@@ -65,6 +66,13 @@ export const handleSettings: WsHandler<"settings.set"> = async (ctx, socket, msg
 	ctx.settings = next;
 	await socket.applyToAll(next);
 	socket.send(socket.settingsPayload());
+};
+
+export const handleEnforcementUnlock: WsHandler<"enforcement.unlock"> = async (ctx, socket, msg) => {
+	if (!socket.reauthed()) return socket.send(socket.refusal("unlock context enforcement"));
+	const chatId = Number(msg.chatId ?? socket.active.id);
+	const unlocked = unlockEnforcement(ctx.enforcement, chatId);
+	return sendResult(socket, true, { unlocked });
 };
 
 export const handleGitRemote: WsHandler<"settings.git-remote"> = async (ctx, socket, msg) => {

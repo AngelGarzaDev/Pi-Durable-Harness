@@ -125,7 +125,7 @@ const opened = await openHarness({
 // assembled here, before applyChat(root) below; the startup prune + conversationIndex fill stays
 // server-side after applyChat further down (fail-open, order preserved).
 const post = await bootstrapPostHarness(pre, opened);
-const { harness, root, models, delegateCounts, contextLimits, liveConversations, credentials, secretStore, customProviders, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel, billionContextFunnel } = opened;
+const { harness, root, models, delegateCounts, contextLimits, enforcement, liveConversations, credentials, secretStore, customProviders, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel, billionContextFunnel } = opened;
 const runnerClient = new RunnerClient({ baseUrl: runnerUrl, token: runnerToken });
 // The folder rules (AGENTS.md) as last read. Refreshed before each request in the folder.
 const folderRules = new FolderRules(
@@ -154,6 +154,7 @@ const ctx: AppContext = {
 	secretKeys: opened.secretKeys,
 	delegateCounts: opened.delegateCounts,
 	contextLimits: opened.contextLimits,
+	enforcement: opened.enforcement,
 	liveConversations: opened.liveConversations,
 	codemodeSandbox: opened.codemodeSandbox,
 	codemodeFunnel: opened.codemodeFunnel,
@@ -1395,7 +1396,7 @@ function statsForConversation(conv: Conversation) {
 	return (view: { docs?: Record<string, unknown>; entries?: readonly StatsEntry[] }) => {
 		const eff = settingsFor(conv.id);
 		const info = modelInfo(models, eff.modelId, eff.provider);
-		return chatStats(view.docs, view.entries, eff.contextLimit, info?.contextWindow ?? 0);
+		return chatStats(view.docs, view.entries, eff.contextLimit, info?.contextWindow ?? 0, enforcement.stateFor(Number(conv.id)));
 	};
 }
 // A queued input stranded in pi.inbox with no live run (its run failed or turn-limited after

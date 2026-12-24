@@ -29,8 +29,9 @@ const discriminants = [...block.matchAll(/type:\s*"([^"]+)"/g)].map((m) => m[1])
 // SEARCH-SETTINGS flip (deliberate, same strength): +search.set, +search.key, +search.key-remove (search engine settings page; born canonical, no legacy aliases); counts 68 -> 71 in this file.
 // PROV1 flip (deliberate, same strength): +providers.set, +providers.remove, +providers.test (custom OpenAI-compatible providers; born canonical, no legacy aliases); counts 71 -> 74 in this file.
 // CHAT-REORDER flip (deliberate, same strength): +chat.order (drag chats within a folder; born canonical, no legacy alias); counts 74 -> 75 in this file.
-test("protocol: ClientMessage has exactly 75 unique client discriminants, folder.move included", () => {
-	assert.equal(discriminants.length, 75, "expected 75 discriminants, got " + discriminants.length + ": " + discriminants.join(", "));
+// TOOL-LOSS Card 3 flip (deliberate, same strength): +enforcement.unlock (owner unlock of a context-enforcement lock; born canonical, no legacy alias); counts 75 -> 76 in this file.
+test("protocol: ClientMessage has exactly 76 unique client discriminants, folder.move included", () => {
+	assert.equal(discriminants.length, 76, "expected 76 discriminants, got " + discriminants.length + ": " + discriminants.join(", "));
 	assert.ok(discriminants.includes("chat.order"), "chat.order stays in ClientMessage (PLAN CHAT-REORDER)");
 	assert.equal(new Set(discriminants).size, discriminants.length, "ClientMessage discriminants must be unique");
 	assert.ok(discriminants.includes("folder.move"), "folder.move stays in ClientMessage (compat-accepted)");
@@ -137,19 +138,20 @@ const aliasKeys = [...aliasLine.matchAll(/"([^"]+)":/g)].map((m) => m[1]);
 const aliasValues = [...aliasLine.matchAll(/:\s*"([^"]+)"/g)].map((m) => m[1]);
 
 test("protocol F3a: ClientMessage discriminants exactly match the router route keys (canonical; legacy aliases disjoint)", () => {
-	assert.equal(discriminants.length, 75, "expected 75 ClientMessage discriminants, got " + discriminants.length);
+	assert.equal(discriminants.length, 76, "expected 76 ClientMessage discriminants, got " + discriminants.length);
 	assert.equal(routeKeys.length, new Set(routeKeys).size, "duplicate route key in src/ws/router.ts: " + routeKeys.join(", "));
-	assert.equal(sortedUnique(allHandledDiscriminants).length, 75, "handled msg.type values: " + [...new Set(allHandledDiscriminants)].join(", "));
+	assert.equal(sortedUnique(allHandledDiscriminants).length, 76, "handled msg.type values: " + [...new Set(allHandledDiscriminants)].join(", "));
+	assert.ok(discriminants.includes("enforcement.unlock"), "enforcement.unlock stays in ClientMessage (TOOL-LOSS Card 3)");
 	assert.deepEqual(sortedUnique(allHandledDiscriminants), sortedUnique(discriminants));
 	assert.equal(aliasKeys.length, new Set(aliasKeys).size, "duplicate legacy alias key in src/ws/router.ts: " + aliasKeys.join(", "));
 	assert.equal(aliasKeys.length, 68, "expected 68 legacy aliases, got " + aliasKeys.length + ": " + aliasKeys.join(", "));
-	assert.deepEqual(sortedUnique(aliasValues), sortedUnique(routeKeys.filter((k) => !["search.set", "search.key", "search.key-remove", "providers.set", "providers.remove", "providers.test", "chat.order"].includes(k))), "every legacy alias must target a canonical route key (SEARCH-SETTINGS, PROV1 and CHAT-REORDER routes born canonical: no legacy alias)");
+	assert.deepEqual(sortedUnique(aliasValues), sortedUnique(routeKeys.filter((k) => !["search.set", "search.key", "search.key-remove", "providers.set", "providers.remove", "providers.test", "chat.order", "enforcement.unlock"].includes(k))), "every legacy alias must target a canonical route key (SEARCH-SETTINGS, PROV1, CHAT-REORDER and TOOL-LOSS routes born canonical: no legacy alias)");
 	assert.deepEqual(aliasKeys.filter((k) => routeKeys.includes(k)), [], "legacy alias keys must be disjoint from canonical route keys (exactly-one)");
 });
 
 test("protocol PR3-2: every ClientMessage variant carries optional requestId; stamped reply variants declare it", () => {
 	const clientBlock = protocolBlock("export type ClientMessage");
-	assert.equal((clientBlock.match(/& RequestMeta/g) || []).length, 75, "all 75 ClientMessage variants intersect RequestMeta");
+	assert.equal((clientBlock.match(/& RequestMeta/g) || []).length, 76, "all 76 ClientMessage variants intersect RequestMeta");
 	assert.ok(protocol.includes("export type RequestMeta = { requestId?: string };"), "RequestMeta is the { requestId?: string } shape");
 	// Reviewer MED-2 flip (same strength): the router now stamps ALL direct replies
 	// when a valid requestId is present (no stampedReplyTypes gate); the result
@@ -298,7 +300,7 @@ test("protocol PR3-6: legacy alias sunset pin — 68 old names, disjoint from ca
 	const canonical = new Set(routeKeys);
 	for (const old of olds) assert.ok(!canonical.has(old), "legacy alias " + old + " collides with a canonical route name");
 	for (const name of news) assert.ok(canonical.has(name), "legacy alias target " + name + " is not a canonical route");
-	assert.deepEqual(sortedUnique(news), sortedUnique(routeKeys.filter((k) => !["search.set", "search.key", "search.key-remove", "providers.set", "providers.remove", "providers.test", "chat.order"].includes(k))), "aliases biject onto the 68 legacy-targeted canonical routes (SEARCH-SETTINGS and PROV1 three each born canonical; CHAT-REORDER chat.order born canonical)");
+	assert.deepEqual(sortedUnique(news), sortedUnique(routeKeys.filter((k) => !["search.set", "search.key", "search.key-remove", "providers.set", "providers.remove", "providers.test", "chat.order", "enforcement.unlock"].includes(k))), "aliases biject onto the 68 legacy-targeted canonical routes (SEARCH-SETTINGS and PROV1 three each born canonical; CHAT-REORDER chat.order and TOOL-LOSS enforcement.unlock born canonical)");
 });
 
 test("protocol PR3-4: unified result variant carries ok and the preserved context fields", () => {

@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { usageTotals, contextTokens, chatStats, lastOutputTps, type StatsEntry } from "../src/chats/chat-stats.ts";
 import { EMERGENCY_AT, GENTLE_AT, estimateTokens } from "../src/extensions/billion-context/nudge.ts";
-import { chatStatsText, formatTokens, formatTps, cacheHitRate, contextLevel } from "../public/views/chat-stats-view.js";
+import { chatStatsText, enforcementNotice, formatTokens, formatTps, cacheHitRate, contextLevel } from "../public/views/chat-stats-view.js";
 
 const usage = (over: Record<string, number> = {}) => ({
 	input: 1000, output: 200, cacheRead: 800, cacheWrite: 100, totalTokens: 2100,
@@ -267,16 +267,39 @@ test("chatStatsText colours only the percentage segment, by the payload's nudge 
 	assert.equal(ok?.contextLevel, "ok");
 });
 
+test("chatStats passes the enforcement lock through, null when unlocked (TOOL-LOSS Card 3)", () => {
+	const locked = chatStats(undefined, [], 10000, 0, { stopped: true, fallbackRequested: true, restrictedRequests: 7 });
+	assert.deepEqual(locked.enforcement, { locked: true, stopped: true, fallbackRequested: true, restrictedRequests: 7 });
+	assert.equal(chatStats(undefined, [], 10000, 0).enforcement, null);
+});
+
+test("enforcementNotice names the lock, stopped variant included (TOOL-LOSS Card 4)", () => {
+	assert.equal(enforcementNotice(null), null);
+	assert.equal(enforcementNotice({}), null);
+	assert.equal(enforcementNotice({ enforcement: null }), null);
+	const n = enforcementNotice({ enforcement: { locked: true, stopped: false, fallbackRequested: false, restrictedRequests: 3 } });
+	assert.match(n?.text ?? "", /folding tools/);
+	assert.equal(n?.stopped, false);
+	const s = enforcementNotice({ enforcement: { locked: true, stopped: true, fallbackRequested: true, restrictedRequests: 12 } });
+	assert.match(s?.text ?? "", /stopped/);
+	assert.equal(s?.stopped, true);
+});
+
 test("wiring: span in the actions row, view handler, server payload and PUBLIC_FILES", () => {
 	const html = readFileSync(join(process.cwd(), "public/index.html"), "utf8");
 	const css = readFileSync(join(process.cwd(), "public/app.css"), "utf8");
 	assert.match(html, /id="chatstats"/);
+	assert.match(html, /id="enforcement-notice"/, "TOOL-LOSS Card 4: locked notice span in the actions row");
 	assert.match(css, /#chatstats \.ctxpct-gentle \{ color: var\(--call-fg\)/);
 	assert.match(css, /#chatstats \.ctxpct-emergency \{ color: var\(--error-fg\)/);
+	assert.match(css, /#enforcement-notice \{ color: var\(--error-fg\)/);
 	const app = readFileSync(join(process.cwd(), "public/app.js"), "utf8");
 	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
 	assert.match(app, /views\/chat-stats-view\.js/);
-	assert.match(app, /showChatStats\(msg\.stats\)/);
+	assert.match(app, /showChatStats\(msg\.stats, msg\.conversationId\)/, "stats render threads the view conversationId (TOOL-LOSS reviewer finding 4)");
+	assert.match(app, /showEnforcementNotice\(stats, conversationId\)/, "app.js renders the locked notice from stats with the chat id");
+	assert.match(app, /chatId: conversationId/, "Unlock sends the rendered chat's id, not socket.active");
+	assert.match(app, /type: "enforcement\.unlock"/, "the notice Unlock button sends enforcement.unlock");
 	assert.match(app, /ctxpct-\$\{seg\.level\}/, "app.js gives the pct span its level class");
 	assert.match(app, /dataset\.contextLevel = seg\.level/);
 	assert.match(app, /replaceChildren\(\)/, "app.js rebuilds the footer from segments instead of textContent");
@@ -284,6 +307,7 @@ test("wiring: span in the actions row, view handler, server payload and PUBLIC_F
 	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 	// Duplicated literal collapsed to single buildViewPayload: one stats pin for the shared builder.
 	assert.equal(server.split("stats: statsFor(value)").length - 1, 1, "the shared view builder computes stats exactly once");
+	assert.match(server, /enforcement\.stateFor\(Number\(conv\.id\)\)/, "server stats pass the enforcement registry state");
 	// The thresholds are linked, not copied: chat-stats.ts imports the nudge constants and the browser
 	// view classifies against the payload values, with no threshold numbers hardcoded in the view.
 	const stats = readFileSync(join(process.cwd(), "src/chats/chat-stats.ts"), "utf8");
