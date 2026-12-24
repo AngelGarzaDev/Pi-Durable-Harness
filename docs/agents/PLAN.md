@@ -120,3 +120,32 @@ Follow-up to the 2026-12-24 harness loop incident (NOTES, PR #689 researcher ver
 
 - [x] CONV-HIDE hide subagent rows and history-folded bands in conversation mode (work already hidden except failed runs, kept) — Depends: nothing — cards/CONV-HIDE.md — MERGED PR #639 (merge ded3ad5e3de600ccec5e617edf0c27ad25bc5c88, pinned ef9521f02e9633fd0e0983491219dfdecfc7122a, CI green)
 
+
+## Pi Roam multi-main coordination analysis + benchmark vs Pi Durable Web (PI-ROAM-BENCH) [~] agent_a agent/a-pi-roam-benchmark
+
+User task (verbatim): 'I would like you to analyze how PI Roam works...' (full wording in analysis.md / NOTES 2026-12-24 entry this commit). Follow-ups: 'Use docker on htpc as necessary.' then '[Keep going]'. Pinned Roam commit 583bd4056f717d8fb42f518c91e432e72e9d5aff (earendil-works/pi apps/roam, 2026-12-24). Claim d216afa on origin/agent/shared-claims.
+
+### Card A — analysis doc [x]
+- Depends on: PI-ROAM-BENCH claim.
+- Needs: Roam docs at pinned commit (apps/roam README, docs/sessions.md, docs/things.md, docs/developing.md, docs/testing.md, src/bin.ts) — fetched 2026-12-24.
+- Build: docs/benchmarks/pi-roam/analysis.md — how Roam multiple mains coordinate (sessions/workers, SessionControl + pi.agent-to-agent, things layer, stay-off-files convention, worktree+own-Pi escalation) vs Durable Web (CLAIMS.md, per-agent worktrees/branches, PR-only merges, delegates).
+- Acceptance: doc names pinned sha + SessionControl/agent-to-agent/requestId/things layer and CLAIMS.md/worktree/PR-only contrasts; pinned by tests/pi-roam-bench.test.ts.
+
+### Card B — htpc harness setup [x]
+- Depends on: Card A.
+- Needs: owner permission 'Use docker on htpc as necessary.' (given); node:26 image pull on htpc (own project pi-roam-bench-a only; never pi-durable-web:8787 / pi-durable-prod:8790 / llama_cpp:9931).
+- Build: bench/pi-roam/compose.yaml + runbook.md; on htpc: own dir ~/pi-roam-bench-a/pi at pinned sha, detached named build container (npm ci --ignore-scripts + hydrate:model-data + build), compose up -p pi-roam-bench-a, host port 18787.
+- Acceptance: pinned checkout on htpc at sha; build container exits 0 (logs recorded); bench Pi answers on 127.0.0.1:18787 (page smoke); pi-env daemon mode recorded (released binaries via PI_ROAM_PI_ENV_DAEMONS or documented partial mode).
+- Evidence 2026-12-24 (agent_a): build5 BUILD_EXIT:0 (mount :z + uid 1002; builds 1-4 SELinux-label denied); boot as image `node` user answered status {kind:running,port:8799,version:1.11.0,workers:[]}; GET / 403 (owner sign-in admission; owner link not used); pi-env daemon NOT set (partial mode). Runbook §1 records both lessons.
+
+### Card C — harness skeleton + tests [ ]
+- Depends on: Card B (drive names verified against pinned src/api/v1/sessions).
+- Needs: exact SessionControl import/key shape from pinned contracts; completion signal (run state / newest answers) — no CLI send exists.
+- Build: bench/pi-roam/plugin/bench-drive/server.ts (SessionControl.send with per-slice requestId, stop on timeout); keyless smoke via testServer/testHarness scripted faux model where feasible; tests/pi-roam-bench.test.ts pins (pinned sha, own project/port, no prod ports, honest sketch status).
+- Acceptance: targeted test passes; sketch labelled NOT YET BUILT OR RUN until built against pinned source; no fabricated drive/run claims.
+
+### Card D — pilot n=1 (BLOCKED on owner inputs) [ ]
+- Depends on: Cards B+C; owner inputs below.
+- Needs (owner, STATE Needs the user): Muse Ember 1.1 endpoint + key location via secrets store/env on htpc (never pasted in chat) + budget cap; confirm assumed defaults (Durable Web arm single main delegates OFF; htpc project pi-roam-bench-a port 18787; results docs/benchmarks/pi-roam/results.jsonl; pilot timing budget). Note RULES.md live-test model rule (claude-haiku-5-5) vs owner explicit Muse Ember 1.1 instruction — owner instruction governs this benchmark.
+- Build: FILTER-INTEGRATION-PIN reset to pre-PR644 base in two fresh workspaces; Roam arm coordinator + 2 worker sessions (SessionControl slices, separate worktrees) vs Durable arm single main delegates-off; same task text/model/budget.
+- Acceptance: one results.jsonl row per arm (schema in bench/pi-roam/runbook.md); primary wall-clock-to-acceptance-green at equal quality (hidden acceptance tests + original tests pass, no new failures vs 23-fail/39-skipped baseline; CI authoritative); secondary tokens/cost as provider-reported (nulls stay null).
