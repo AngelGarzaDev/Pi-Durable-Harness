@@ -411,7 +411,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .entry > .assistant.interim { color: var(--text-dim); }
 .kind-note .role { display: inline-block; margin-right: .5rem; color: var(--muted); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 /* kind gutter (WA-1): icon in a 36px left gutter, content to its right; colour from --kind. */
-.entry > .kind-you, .entry > .kind-spoken, .entry > .kind-steer, .entry > .kind-answer, .entry > .kind-note, .entry > .kind-thinking, .entry > .kind-subagent, .entry > .assistant.kind-error, .entry.run-row, .entry > .fold-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; align-items: start; }
+.entry > .kind-you, .entry > .kind-spoken, .entry > .kind-steer, .entry > .kind-answer, .entry > .kind-question, .entry > .kind-note, .entry > .kind-thinking, .entry > .kind-subagent, .entry > .assistant.kind-error, .entry.run-row, .entry > .fold-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; align-items: start; }
 .entry > .other { display: flex; }
 /* .other rows are hairline dividers (System event fallback): the gutter icon would sit on the line, so it is hidden. */
 .entry > .other .kind-icon { display: none; }
@@ -428,7 +428,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .kind-thinking > .kind-icon { padding-top: .2rem; }
 .kind-body { grid-column: 2; min-width: 0; }
 .kind-you { --kind: var(--k-you); } .kind-steer { --kind: var(--k-steer); } .kind-spoken { --kind: var(--k-spoken); }
-.kind-answer { --kind: var(--k-answer); } .kind-note { --kind: var(--k-note); } .kind-thinking { --kind: var(--k-thinking); }
+.kind-answer { --kind: var(--k-answer); } .kind-question { --kind: var(--k-question); } .kind-note { --kind: var(--k-note); } .kind-thinking { --kind: var(--k-thinking); }
 .kind-work { --kind: var(--k-work); } .kind-subagent { --kind: var(--k-subagent); } .kind-fold { --kind: var(--k-fold); }
 .kind-event { --kind: var(--k-event); } .kind-error { --kind: var(--k-error); } .kind-attn { --kind: var(--k-attn); }
 details.tool.kind-subagent { --tool: var(--k-subagent); }
@@ -463,6 +463,7 @@ details.tool.kind-error { border-left-color: var(--err); }
 .entry > .kind-answer .kind-body { background: var(--surface); border: 1px solid color-mix(in srgb, var(--k-answer) 32%, transparent); border-radius: var(--radius-lg); padding: .55rem .8rem; }
 .kind-answer .role { display: block; margin-bottom: .3rem; color: var(--k-answer); font-size: var(--fs-label); font-weight: 600; }
 .kind-answer .md { color: var(--text); }
+.entry > .kind-question .kind-body { background: var(--surface); border: 1px solid color-mix(in srgb, var(--k-question) 45%, transparent); border-radius: var(--radius-lg); padding: .55rem .8rem; }
 .entry > .kind-you .kind-body, .entry > .kind-spoken .kind-body { background: var(--user); border-radius: var(--radius-lg); padding: .6rem .95rem; color: var(--user-text); }
 .entry > .kind-steer .kind-body { background: transparent; border: 1px solid var(--k-you); border-radius: var(--radius-lg); padding: .6rem .95rem; color: var(--user-text); }
 .msg-label { display: flex; align-items: baseline; gap: .5rem; font-size: var(--fs-label); font-weight: 600; color: var(--user-label); margin-bottom: .3rem; }

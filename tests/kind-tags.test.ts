@@ -24,7 +24,7 @@ test("kind mapping: user, phase, tool and pill sources", () => {
 	assert.equal(kindForTool({ tool: "read", isError: true }), "error");
 	assert.equal(kindForTool({}), "work");
 	assert.equal(kindForTool({ tool: "ask_user" }), "question");
-	assert.equal(kindForTool({ tool: "ask_user", isError: true }), "question");
+	assert.equal(kindForTool({ tool: "ask_user", isError: true }), "error");
 	assert.equal(pillKindFor("bc.fold"), "fold");
 	assert.equal(pillKindFor("bc.unfold"), "fold");
 	assert.equal(pillKindFor("pi.compaction"), "fold");
@@ -75,7 +75,16 @@ test("app.js wires kinds through items(), the box builder and tool rows (statics
 	assert.match(app, /kind: kindForTool\(\{ tool: msg\.toolName/, "tool results carry their kind");
 	assert.match(app, /b\.name === "ask_user"/, "ask_user calls become question boxes");
 	assert.match(app, /msg\.toolName === "ask_user"/, "ask_user results become answer boxes");
-	assert.ok((app.match(/kind: "question"/g) ?? []).length >= 2, "both ask items carry kind question");
+	assert.match(app, /kind: "question"/, "ask calls carry kind question");
+	assert.match(app, /kind: msg\.isError \? "error" : "question"/, "ask results carry kind question, or error when there was no answer");
+	const askResult = app.slice(app.indexOf('msg.toolName === "ask_user"'), app.indexOf("else result.push", app.indexOf('msg.toolName === "ask_user"')));
+	assert.doesNotMatch(askResult, /key:/, "ask result items are keyless (not buffered into the work run)");
+	const askCall = app.slice(app.indexOf('b.name === "ask_user"'), app.indexOf("else result.push", app.indexOf('b.name === "ask_user"')));
+	assert.doesNotMatch(askCall, /key:/, "ask call items are keyless (not buffered into the work run)");
+	const cssAsk = readFileSync(join(root, "public", "app.css"), "utf8");
+	assert.match(cssAsk, /\.entry > \.kind-question,/, "question rows use the kind gutter grid");
+	assert.match(cssAsk, /\.kind-question \{ --kind: var\(--k-question\); \}/, "question rows take the question token");
+	assert.match(cssAsk, /\.kind-question \.kind-body \{/, "question rows render as boxes");
 	assert.match(app, /kindClass\(it\.kind\)/, "blocks and tool rows get the kind class");
 	assert.match(app, /kindIcon\(it\.kind\)/, "blocks get the gutter icon");
 	assert.match(app, /kind: pill\.kind \?\? "event"/, "pills carry the pillFor kind");
