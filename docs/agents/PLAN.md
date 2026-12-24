@@ -2,6 +2,16 @@
 
 Finished Nov-Dec 2026 sections and done cards are archived read-only in docs/agents/archive/PLAN-2026-11-and-12.md.
 
+## BROWSER-NOTIFY [~] agent_c agent/c-browser-notify — browser notification when an agent finishes while the user is on another tab
+
+Owner request 2026-12-24: When the user is on a different tab, and an agent finishes working, display a browser notification.
+
+### Card 1: finished-work browser notification
+- Depends on: nothing. Reuses the existing BN/QN machinery (notify-view.js pure helper, app.js fireNotifications, the Browser notifications settings toggle plus permission).
+- Needs: working-to-idle flips are already tracked server-side (workingById via chats-working) and noteWorkingMap in app.js is the existing flip hook (it also drives the unread dot).
+- Build: public/views/notify-view.js gains finishedNotifications(prevWorking, currWorking, ctx): label-to-idle flips only; gates on enabled plus permission granted; suppressed only when the tab is visible and focused and the finished chat is the open one, so other-tab and background finishes fire; a per-event seq makes dedupeKey/tag unique so repeat finishes renotify; kind finished duration. public/app.js imports it, calls it from noteWorkingMap with document.hidden, document.hasFocus(), openId and chat titles from lastChats; fireNotifications gains a per-notification chatId fallback so clicking opens the finished chat. tests/notify-view.test.ts pins.
+- Acceptance: targeted notify-view and working-view suites green including new finished pins (flip only, hidden fires, visible-focused-open suppressed, background fires while focused elsewhere, permission/enabled gates, seq-unique tags, title fallback); full suite vs 23-fail baseline; typecheck CI; independent reviewer; PR pinned CI green plus merge; claim released; closeout.
+
 ## (found while working) Log the post-enforcement-filter tool list on provider-request [ ]
 - Depends on: nothing. Proposal only (owner 2026-12-24: propose, do not build yet).
 - Needs: locate the provider-request logging point and where the BC enforcement payload filter is applied (filterPayloadTools, nudge.ts beforeProviderRequest); provider-request currently logs the tool list BEFORE the filter runs, so it cannot show when enforcement removes tools.
