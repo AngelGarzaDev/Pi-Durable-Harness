@@ -1,9 +1,9 @@
 # STATE
 
-## agent_b (2026-12-24) — CHILD-SETTINGS in flight (branch agent/b-child-settings, claimed 84cd2c3 on origin/agent/shared-claims)
+## agent_b (2026-12-24) — CHILD-SETTINGS CLOSED (PR #654 merged e19345e0614a7c594b7874d97e04feec2befcec2, pinned 4e7a9e9377932922649245474209cc6b279cdec2, CI green; closeout in this PR)
 
 - Current task: CACHE card CHILD-SETTINGS (docs/agents/cards/CACHE.md lines 13-22; bug docs/bugs/settings-save-rewrites-subagents.md, severity high). Build per card: applyChat treats taskOwned/subagentParents chats as subagents (parent-id switch lookups, child:true), applySettings child branch re-applies only extensions selection + cwd, export selectionForChild. Test-first in new tests/child-settings.test.ts.
-- In flight: none — researcher logged in NOTES, reviewer APPROVE-WITH-NOTES recorded first in NOTES, lead fixes applied (budget-record parent fallback MEDIUM, cwd-undefined test, bug Resolution); full gate 2411=2353/22/36 exact baseline. Next: commit fixes+docs, push agent/b-child-settings, PR, pinned CI green, merge, closeout (tick PLAN CHILD-SETTINGS, bug Fixed-in PR, STATE CLOSED), release claim 84cd2c3; then MCP-KEEP / ANSWER-CAP / NOTE-MARKER (any order), RULES-RESTART last.
+- In flight: none — researcher logged in NOTES, reviewer APPROVE-WITH-NOTES recorded first in NOTES, lead fixes applied (budget-record parent fallback MEDIUM, cwd-undefined test, bug Resolution); full gate 2411=2353/22/36 exact baseline. Merged at pinned 4e7a9e9, CI green; closeout in this PR ticks PLAN and the bug Fixed-in. Next: release claim 84cd2c3 line, then claim MCP-KEEP (ANSWER-CAP/NOTE-MARKER any order after; RULES-RESTART last, its CHILD-SETTINGS dependency now merged).
 - How to run/test: in .worktrees/agent_b — targeted node --import tsx --test tests/child-settings.test.ts tests/delegate-tool.test.ts tests/delegate-budget.test.ts tests/delegate-settings.test.ts tests/harness-settings.test.ts tests/ws-handler-replies.test.ts; full npm test vs 22 known container baseline (2401 tests at CACHE-LOG closeout). Typecheck CI-authoritative (no local tsc).
 - Known failures: none new (22 container-baseline fails only).
 - Needs the user: nothing new. Standing: merges deploy nothing, owner redeploys by hand; prod 8787/8790 untouched; DOC-SIZES archive debt stands (unchecked PLAN item, not bundled).
