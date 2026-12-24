@@ -62,6 +62,10 @@ export const subagentBannerTextEl = document.getElementById("subagentbannertext"
 export const decided = new Set();
 export const openTools = new Set();
 export const runOpen = new Set();
+// EVERYTHING-OPEN (OPEN-1): manual collapses, recorded so a rebuilt run/tool row (its
+// signature changes as a run grows) does not spring back open in Everything mode.
+export const closedTools = new Set();
+export const closedRuns = new Set();
 export const blockCache = createBlockCache();
 export const viewPatchStore = createViewPatchStore();
 export const collapsedKey = "pdw-collapsed-folders";
@@ -225,7 +229,9 @@ export const appState = {
 	workingTimer: null,
 	lastWorkingDetail: null,
 	lastWorkingBusy: false,
-	workingDetailOpen: false,
+	// WORK-1 (EVERYTHING-OPEN): the working detail panel starts shown whenever detail text exists;
+	// clicking the working label collapses it until the next run/chat reset sets this true again.
+	workingDetailOpen: true,
 	lastQuestions: [],
 	liveQuestions: [],
 	lastQueued: [],

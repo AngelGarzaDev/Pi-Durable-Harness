@@ -40,7 +40,7 @@ import { contextRing, modelChipText, usageRows, formatElapsed, folderLabelText, 
 import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./views/notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 import { LAST_CHAT_KEY, lastChatDecision } from "./last-chat.js";
-import { normalizeShowMode, readShowMode, showFilterClass, writeShowMode } from "./views/show-filter.js";
+import { normalizeShowMode, readShowMode, showFilterClass, writeShowMode, boxesExpandedByDefault } from "./views/show-filter.js";
 import { jumpTicks, tickClass } from "./views/jump-rail.js";
 import { agentsCountText } from "./agents-count.js";
 import { attachCodeSelection } from "./code-selection.js";
@@ -53,7 +53,7 @@ import {
 	sideVersion, railBtn, railNew, wsFolderNav, wsFolderBody, wsFolderEmpty,
 	dismissedNoticeKeys, answered, notifiedKeys, questionsEl, pushesEl, dockEl,
 	dockheadEl, dockAnnounceEl, announcedDockKeys, queuedEl, subagentsEl, subagentBannerEl,
-	subagentBannerTextEl, decided, openTools, runOpen, blockCache, viewPatchStore, collapsedKey,
+	subagentBannerTextEl, decided, openTools, runOpen, closedTools, closedRuns, blockCache, viewPatchStore, collapsedKey,
 	expandedKey, chatsEl, splitEl, unreadKey, debugMetricsBox, debugMetricsOut,
 	renderMetrics, input, convoBtn,
 	audioMsg, MIC_MAX_MS, CONVO_ADVANCE_DELAY_MS, CONVO_THINKING_GRACE_MS, SPEAK_TIMEOUT_MS, SPEECH_CHUNK_CHARS,
@@ -474,7 +474,7 @@ document.getElementById("notice")?.addEventListener("click", dismissNotice);
 function resetWorkingTimer() {
 	appState.workingSince = null;
 	if (appState.workingTimer !== null) { clearInterval(appState.workingTimer); appState.workingTimer = null; }
-	appState.workingDetailOpen = false;
+	appState.workingDetailOpen = true; // WORK-1: a new chat starts with the working detail shown
 	workingElapsedEl.textContent = "";
 	// Conversation change is this function's only call site (the view handler), so a switch
 	// of chat also ends any voice conversation: it must not listen or speak in the new chat.
@@ -525,7 +525,7 @@ function renderWorkingDetail() {
 function showWorkingDetail(detail, busy) {
 	appState.lastWorkingDetail = detail;
 	appState.lastWorkingBusy = busy;
-	if (!busy) appState.workingDetailOpen = false;
+	if (!busy) appState.workingDetailOpen = true; // WORK-1: the next run starts with the detail shown again
 	renderWorkingDetail();
 }
 
@@ -1008,8 +1008,10 @@ function maybeLoadEarlier() {
 	void wsRequester.request({ type: "chat.earlier", conversationId, beforeEntryId: oldestId, requestId }).then(clearLoading, clearLoading);
 }
 
-// Tool blocks the reader has expanded. Keys are entry id and position, so an expanded block stays open when the transcript is rebuilt.
-// Runs the reader has expanded. Keys are the first tool item key of the run, as for openTools.
+// Tool blocks the reader has expanded (or that Everything mode opened by default, OPEN-1),
+// minus the ones the reader manually collapsed (closedTools). Keys are entry id and position,
+// so the reader's choice stays open/closed when the transcript is rebuilt.
+// Runs likewise. Keys are the first tool item key of the run, as for openTools.
 // Incremental transcript blocks (public/block-cache.js): entry boxes and runs are reused across views
 // while their signature is unchanged, so open details, focus, selection and listeners survive a re-render.
 
@@ -1070,17 +1072,18 @@ function renderToolRow(it) {
 	row.append(head, body);
 	// The full text is only put in the page while the row is open, so long results cost nothing when closed.
 	const paint = () => { body.textContent = row.open ? it.text : ""; };
-	row.open = openTools.has(it.key);
+	row.open = !closedTools.has(it.key) && (openTools.has(it.key) || boxesExpandedByDefault(showFilterMode));
 	paint();
 	row.addEventListener("toggle", () => {
-		if (row.open) openTools.add(it.key);
-		else openTools.delete(it.key);
+		if (row.open) { openTools.add(it.key); closedTools.delete(it.key); }
+		else { openTools.delete(it.key); closedTools.add(it.key); }
 		paint();
 	});
 	return row;
 }
 
-// One collapsed run: a summary line over the steps, each step keeping its full tool rows below.
+// One run: a summary line over the steps, each step keeping its full tool rows below.
+// Expanded by default in Everything mode (OPEN-1), unless the reader collapsed it.
 function renderRun(items) {
 	const steps = pairSteps(items);
 	const summary = summarizeRun(steps);
@@ -1090,10 +1093,10 @@ function renderRun(items) {
 	run.className = "run kind-work";
 	if (summary.errors > 0) run.classList.add("run-has-error");
 	const runKey = items[0].key;
-	run.open = runOpen.has(runKey);
+	run.open = !closedRuns.has(runKey) && (runOpen.has(runKey) || boxesExpandedByDefault(showFilterMode));
 	run.addEventListener("toggle", () => {
-		if (run.open) runOpen.add(runKey);
-		else runOpen.delete(runKey);
+		if (run.open) { runOpen.add(runKey); closedRuns.delete(runKey); }
+		else { runOpen.delete(runKey); closedRuns.add(runKey); }
 	});
 	const head = document.createElement("summary");
 	head.className = "run-summary";
@@ -1432,6 +1435,7 @@ function render(entries, conversationId, versions) {
 						if (it.pill.detail) {
 							const fold = document.createElement("details");
 							fold.className = "fold-summary";
+							fold.open = boxesExpandedByDefault(showFilterMode); // OPEN-1: fold summaries start expanded in Everything
 							const foldHead = document.createElement("summary");
 							foldHead.textContent = "Show summary";
 							const foldDetail = document.createElement("pre");
@@ -1447,6 +1451,7 @@ function render(entries, conversationId, versions) {
 					} else if (it.pill.detail) {
 						const pill = document.createElement("details");
 						pill.className = `event-pill pill-${it.pill.tone} ${kindClass(it.kind)}`;
+						pill.open = boxesExpandedByDefault(showFilterMode); // OPEN-1: event pills start expanded in Everything
 						const head = document.createElement("summary");
 						head.className = "pill-text";
 						const headIcon = document.createElement("span");
@@ -1510,6 +1515,7 @@ function render(entries, conversationId, versions) {
 					} else if (it.kind === "subagent" && it.report) {
 						const det = document.createElement("details");
 						det.className = "subagent-report-row";
+						det.open = boxesExpandedByDefault(showFilterMode); // OPEN-1: subagent reports start expanded in Everything
 						div.setAttribute("data-report-status", it.report.status || "");
 						const sum = document.createElement("summary");
 						const lines = it.text.split("\n").length;

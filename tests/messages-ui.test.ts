@@ -190,6 +190,6 @@ test("WA-3: thinking blocks become expanded rows; interim is Note, final is Answ
 	assert.ok(thinkingAt > -1 && reportAt > thinkingAt, "thinking and subagent-report builder branches both present, thinking first");
 	assert.ok(js.slice(thinkingAt, reportAt).includes("det.open = true"), "thinking branch opens its details by default (block appears expanded at step commit)");
 	const reportEnd = js.indexOf("} else {", reportAt);
-	assert.ok(reportEnd > reportAt && !js.slice(reportAt, reportEnd).includes("det.open"), "background report branch never opens its details (only thinking expands)");
+	assert.ok(reportEnd > reportAt && js.slice(reportAt, reportEnd).includes("det.open = boxesExpandedByDefault(showFilterMode)"), "OPEN-1 flip (owner 2026-12-24): background report branch now opens its details by default in Everything (was never-open while only thinking expanded)");
 	assert.ok(js.includes('role.textContent = it.phase === "interim" ? "Note" : "Answer";'), "interim reads Note, final reads Answer");
 });

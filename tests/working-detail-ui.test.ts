@@ -80,3 +80,14 @@ test("app.css styles the working detail panel in the base rules and the last pho
 	assert.ok(baseAt >= 0, "base #workingdetail rule present");
 	assert.ok(css.slice(baseAt, css.indexOf("}", baseAt)).includes("max-width: var(--col)"), "base rule uses --col");
 });
+
+test("WORK-1: the working detail panel is shown by default; the click toggle still collapses it", () => {
+	const state = readPublic("state.js");
+	assert.ok(state.includes("workingDetailOpen: true,"), "state default shows the working detail");
+	const appJs = readPublic("app.js");
+	assert.equal(appJs.includes("workingDetailOpen = false"), false, "no reset closes the working detail by default");
+	assert.ok(appJs.includes("appState.workingDetailOpen = true; // WORK-1: a new chat starts with the working detail shown"), "chat switch resets to shown");
+	assert.ok(appJs.includes("if (!busy) appState.workingDetailOpen = true; // WORK-1: the next run starts with the detail shown again"), "idle edge resets to shown for the next run");
+	assert.ok(appJs.includes("const open = enabled && appState.workingDetailOpen;"), "panel follows the flag whenever detail text exists while busy");
+	assert.ok(appJs.includes("appState.workingDetailOpen = !appState.workingDetailOpen;"), "clicking the working label still toggles it closed/open");
+});
