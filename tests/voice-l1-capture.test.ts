@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createCapture } from "../public/voice/capture.js";
+import { createDebugCapture } from "../public/voice/debug-capture.js";
 
 type DetectorHandlers = {
 	onFrame: (frame: Float32Array, probs?: { isSpeech?: boolean }) => void;
@@ -28,7 +29,7 @@ function firstSample(payload: Uint8Array): number {
 
 function pcm(v: number): number { return Math.round(v * 0x7fff); }
 
-function makeCapture(opts: { createDetector?: unknown; detectorHook?: (s: Record<string, unknown>) => void; detectorThrows?: boolean; onBargeInSpeech?: () => void } = {}) {
+function makeCapture(opts: { createDetector?: unknown; detectorHook?: (s: Record<string, unknown>) => void; detectorThrows?: boolean; onBargeInSpeech?: () => void; debug?: unknown } = {}) {
 	if (typeof globalThis.WebSocket === "undefined") setGlobal("WebSocket", { OPEN: 1 });
 
 	const track = { stopped: false, stop(): void { this.stopped = true; } };
@@ -62,6 +63,7 @@ function makeCapture(opts: { createDetector?: unknown; detectorHook?: (s: Record
 		stopSpeech: () => {},
 		retirePendingSpeech: () => {},
 		onBargeInSpeech: opts.onBargeInSpeech,
+		debug: opts.debug,
 		beginTurn: () => { const id = ++turnSeq; beginTurns.push(id); return id; },
 		sendTurnStart: () => { turnStarts++; return true; },
 		sendTurnEnd: (reason: string) => { turnEnds.push(reason); return true; },
@@ -283,4 +285,33 @@ test("L1 B1 review F1: discardBargeTurn works after the utterance ended (waiting
 	assert.equal(h.appState.convoPhase, "speaking");
 	h.capture.handleTurnClosed({ type: "turn.closed", turnId: 1, chatId: 7 });
 	assert.equal(h.appState.convoPhase, "speaking", "discarded turn.closed must not force thinking");
+});
+
+test("VF3 debug capture: retained mic PCM includes pre-roll and live frames, finalised on turn.closed", async () => {
+	const dbg = createDebugCapture({ now: () => 1000 });
+	dbg.setEnabled(true);
+	const h = makeCapture({ debug: dbg });
+	assert.equal(await h.capture.startListening(), true);
+	const hd = h.handlers;
+	feed(hd, 0.1, 10);
+	hd.onSpeechStart();
+	feed(hd, 0.5, 1);
+	hd.onSpeechEnd();
+	feed(hd, 0.2, 3);
+	hd.onSpeechStart();
+	hd.onSpeechEnd();
+	h.capture.handleTurnClosed({ type: "turn.closed", turnId: 1, chatId: 7 });
+	assert.equal(h.appState.convoPhase, "thinking");
+	const bundle = await dbg.buildBundle();
+	const bytes = new Uint8Array(await bundle.blob.arrayBuffer());
+	const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const nameLen = dv.getUint16(26, true);
+	const extraLen = dv.getUint16(28, true);
+	const size = dv.getUint32(18, true);
+	const doc = JSON.parse(new TextDecoder().decode(bytes.subarray(30 + nameLen + extraLen, 30 + nameLen + extraLen + size)));
+	assert.equal(doc.turns.length, 1);
+	assert.equal(doc.turns[0].file, "mic-1.wav");
+	assert.equal(doc.turns[0].outcome, "closed");
+	assert.equal(doc.turns[0].samples, 7168, "10 pre-roll + 1 live + 3 waiting frames, 512 samples each");
+	h.stopMic();
 });

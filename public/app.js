@@ -9,6 +9,7 @@ import { createPlayer, wavToPcm16 } from "./voice/player.js";
 import { createCapture } from "./voice/capture.js";
 import { createConversation } from "./voice/conversation.js";
 import { createBargeIn } from "./voice/barge-in.js";
+import { createDebugCapture } from "./voice/debug-capture.js";
 import { createVoiceSocket } from "./voice/socket.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./views/push-view.js";
 import { renderMarkdown, enhanceCode } from "./views/markdown-view.js";
@@ -55,7 +56,7 @@ import {
 	dockheadEl, dockAnnounceEl, announcedDockKeys, queuedEl, subagentsEl, subagentBannerEl,
 	subagentBannerTextEl, decided, openTools, runOpen, closedTools, closedRuns, blockCache, viewPatchStore, collapsedKey,
 	expandedKey, chatsEl, splitEl, unreadKey, debugMetricsBox, debugMetricsOut,
-	renderMetrics, input, convoBtn,
+	renderMetrics, input, convoBtn, voicedebugBtn, voicedebugdownloadBtn,
 	audioMsg, MIC_MAX_MS, CONVO_ADVANCE_DELAY_MS, CONVO_THINKING_GRACE_MS, SPEAK_TIMEOUT_MS, SPEECH_CHUNK_CHARS,
 	SPEECH_CACHE_MAX_CHUNKS, SPEECH_CACHE_MAX_BYTES, notifyBox, notifyBar, notifyAllow, notifyNotNow,
 	MAX_FOLDER_BYTES, attachMenu, newFolder, newMsg, reviewBox,
@@ -2707,6 +2708,8 @@ function onChatsWorkingMessage(msg) {
 }
 function onVoiceMessage(msg) {
 	voiceOn(msg.ttsAvailable, msg.sttAvailable);
+	voicedebugBtn.hidden = !(msg.ttsAvailable === true || msg.sttAvailable === true); // VF3: debug buttons need only one voice server (unlike Conversation)
+	voicedebugdownloadBtn.hidden = voicedebugBtn.hidden;
 	if (appState.audioSaving) {
 		appState.audioSaving = false;
 		if (msg.ttsAvailable) { stopSpeech(); appState.cachedSpeech = null; } // a saved voice address ends any in-flight sequence before the replay cache is dropped, so no later chunk is sent to the new server mid-reply or re-stored as a mixed-voice cache entry
@@ -3072,6 +3075,8 @@ document.addEventListener("keydown", (e) => {
 // calls are late-bound wrappers: every wrapper fires only from events/timers/sockets after module eval.
 let conversation;
 let bargeIn = null;
+// VF3: opt-in, per-load voice debug capture (RAM only; see public/voice/debug-capture.js).
+const voiceDebug = createDebugCapture({ now: () => Date.now() });
 const voiceSocket = createVoiceSocket({
 	getChatId: () => appState.openId,
 	onText: (msg) => onVoiceTextMessage(msg),
@@ -3092,6 +3097,7 @@ const player = createPlayer({
 	exitConversation: (...args) => conversation.exitConversation(...args),
 	refreshConvoBtn: (...args) => conversation.refreshConvoBtn(...args),
 	SPEAK_TIMEOUT_MS, SPEECH_CHUNK_CHARS, SPEECH_CACHE_MAX_CHUNKS, SPEECH_CACHE_MAX_BYTES,
+	debug: voiceDebug, // VF3
 });
 const capture = createCapture({
 	appState, sendVoiceStt: (audio, mime) => voiceSocket.sendStt(audio, mime), convoBtn, MIC_MAX_MS,
@@ -3105,6 +3111,7 @@ const capture = createCapture({
 	stopSpeech: player.stopSpeech,
 	retirePendingSpeech: player.retirePendingSpeech,
 	onBargeInSpeech: () => bargeIn?.handleSpeechStart(),
+	debug: voiceDebug, // VF3
 });
 bargeIn = createBargeIn({
 	appState,
@@ -3117,6 +3124,7 @@ bargeIn = createBargeIn({
 	discardBargeTurn: () => capture.discardBargeTurn(),
 	refreshConvoBtn: (...args) => conversation.refreshConvoBtn(...args),
 	setVoiceMsg: (text) => conversation.setVoiceMsg(text),
+	debug: voiceDebug, // VF3
 });
 conversation = createConversation({
 	appState, audioMsg, convoBtn, items,
@@ -3128,6 +3136,7 @@ conversation = createConversation({
 	startListening: capture.startListening,
 	onBargeInReset: () => { bargeIn?.reset(); },
 	onConversationExit: () => setVoiceKeepGoingHold(false),
+	debug: voiceDebug, // VF3
 });
 const { voiceOn, setVoiceMsg, consumeRetiredSpeech, maybeReadAloud, refreshConvoBtn, exitConversation, settleConversation, armConvoThinkingGrace } = conversation;
 const { stopSpeech, unlockAudio, invalidateSpeechSequence, finishVoiceWait, handleSpeechAudio } = player;
@@ -3227,6 +3236,27 @@ function setVoiceKeepGoingHold(on) {
 	if (!on) appState.convoKeepGoingChatId = null;
 	else if (sent === false) { appState.convoKeepGoingChatId = null; exitConversation(); }
 }
+voicedebugBtn.onclick = () => {
+	const on = voiceDebug.toggle();
+	voicedebugBtn.setAttribute("aria-pressed", on ? "true" : "false");
+	setVoiceMsg(on ? "Voice debug capture on for this page load only. Download the bundle to keep it." : "Voice debug capture off.");
+};
+voicedebugdownloadBtn.onclick = async () => {
+	try {
+		const bundle = await voiceDebug.buildBundle();
+		const url = URL.createObjectURL(bundle.blob);
+		const a = document.createElement("a");
+		a.href = url;
+		a.download = bundle.filename;
+		document.body.appendChild(a);
+		a.click();
+		a.remove();
+		setTimeout(() => URL.revokeObjectURL(url), 1000);
+		setVoiceMsg("Saved voice debug bundle " + bundle.filename + ".");
+	} catch {
+		setVoiceMsg("The voice debug bundle could not be created.");
+	}
+};
 convoBtn.onclick = async () => {
 	if (appState.micStop) { exitConversation("Conversation stopped: the current recording was discarded."); return; }
 	if (appState.convoStarting) { appState.convoGen++; return; } // a click during the permission prompt cancels the pending entry

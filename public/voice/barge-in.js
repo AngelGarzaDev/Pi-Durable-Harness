@@ -36,21 +36,23 @@ export function createBargeIn(deps) {
 	function onTimeout() {
 		timer = null;
 		if (mode !== "paused") return;
+		deps.debug?.record("barge.timeout", { pausedTurnId, playedCount }); // VF3
 		resumeAfterDecision(); // no server decision within 2s (B2 not merged / false alarm): resume
 	}
 
 	function handleSpeechStart() {
-		if (!appState?.convoOn || mode !== "idle") return false;
+		if (!appState?.convoOn || mode !== "idle") { deps.debug?.record("barge.start-denied", { mode, convoOn: appState?.convoOn === true }); return false; } // VF3
 		const counted = pausePlayback?.();
-		if (!counted) return false; // nothing actually playing (e.g. speak-waiting): not a barge-in
+		if (!counted) { deps.debug?.record("barge.start-nothing-playing", { mode }); return false; } // nothing actually playing (e.g. speak-waiting): not a barge-in
 		pausedTurnId = typeof counted.turnId === "number" ? counted.turnId : null;
 		playedCount = typeof counted.played === "number" ? counted.played : 0;
 		mode = "paused";
 		if (pausedTurnId !== null) sendPlaybackPaused?.(pausedTurnId, playedCount); // before beginBargeTurn: old turnId must still be fresh server-side; B2: played count rides along for heard-text
-		beginBargeTurn?.(); // new turn: mic frames stream while the decision is pending
+		const began = beginBargeTurn?.() === true; // new turn: mic frames stream while the decision is pending
 		disarm();
 		timer = setTimeoutFn(onTimeout, TIMEOUT_MS);
 		setVoiceMsg?.("Paused playback — talk now.");
+		deps.debug?.record("barge.start", { pausedTurnId, playedCount, began, phase: appState.convoPhase }); // VF3: began=false is the stuck-"talk now" diagnostic
 		return true;
 	}
 
@@ -60,6 +62,7 @@ export function createBargeIn(deps) {
 		if (pausedTurnId === null && typeof msg.turnId === "number") return false; // numeric decisions pertain to a streamed turn, never to this seq/element pause (review F6)
 		if (msg.type === "interrupt.confirm") {
 			disarm();
+			deps.debug?.record("barge.confirm", { pausedTurnId, playedCount }); // VF3
 			mode = "idle";
 			pausedTurnId = null;
 			playedCount = 0;
@@ -69,6 +72,7 @@ export function createBargeIn(deps) {
 		}
 		if (msg.type === "interrupt.cancel") {
 			disarm();
+			deps.debug?.record("barge.cancel", { pausedTurnId, playedCount }); // VF3
 			resumeAfterDecision();
 			return true;
 		}
@@ -77,6 +81,7 @@ export function createBargeIn(deps) {
 
 	function reset() { // conversation exit: pending decision dies with the conversation
 		disarm();
+		if (mode === "paused") deps.debug?.record("barge.reset", { pausedTurnId, playedCount }); // VF3
 		mode = "idle";
 		pausedTurnId = null;
 		playedCount = 0;

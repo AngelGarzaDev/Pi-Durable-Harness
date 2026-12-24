@@ -87,6 +87,7 @@ let sinkMode = "pending";
 let activeCtx = null;
 // Streamed reply turns, page-local: turnId -> {turnId, pushed, played, ended, textPlayedSent, live, pending}
 const streamTurns = new Map();
+let debugSeqCounter = 0; // VF3: speakText sequences have no turnId; this keys their reply capture
 // Chunked player state: at most one outstanding voice-tts at a time (voice-socket replies carry turn+chat ids, so
 // chunk attribution is by send order), one playSeq per sequence, and depth-1 prefetch (one chunk playing,
 // one in flight or buffered ahead). speechSeqState is the active sequence or null; speechSeqGen bumps on
@@ -115,6 +116,7 @@ function invalidateSpeechSequence() {
 	// cached under the retired text (replay is then blocked by the bytes/chunks length guard, wasting the slot).
 	if (appState.retiredTtsGen === null) appState.deadSpeechChunks = appState.speechSeqState.chunks.length;
 	appState.speechSeqState.dead = true;
+	if (appState.speechSeqState.debugKey) deps.debug?.finaliseReplyTurn(appState.speechSeqState.debugKey, "ended"); // VF3 M1: every sequence end (complete/supersede/stop) passes through invalidation
 	appState.speechSeqState.samples = [];
 	appState.speechSeqState = null;
 }
@@ -289,6 +291,7 @@ function handleSinkPlayed(cumPlayed) {
 }
 
 function finishStream(st) {
+	deps.debug?.finaliseReplyTurn("stream:" + st.turnId, "ended"); // VF3 (idempotent: handleReplyEnd may finalise first)
 	setReplyPaused(true);
 	if (activeCtx && activeCtx.kind === "stream" && activeCtx.turnId === st.turnId) {
 		activeCtx = null;
@@ -311,7 +314,7 @@ function payloadToPcm16(payload) {
 }
 
 function pauseSpeechElement() {
-	for (const st of streamTurns.values()) { st.live = false; st.pending.length = 0; st.cancelled = true; } // stop cancels streamed turns in every sink mode (review F3c)
+	for (const st of streamTurns.values()) { deps.debug?.finaliseReplyTurn("stream:" + st.turnId, "cancelled"); st.live = false; st.pending.length = 0; st.cancelled = true; } // stop cancels streamed turns in every sink mode (review F3c); VF3 M1: finalise debug audio here (idempotent)
 	if (sinkMode === "worklet" && sink) {
 		try { sink.clear(); } catch { /* already gone */ }
 		activeCtx = null;
@@ -644,6 +647,10 @@ function handleSpeechAudio(audio) {
 		return;
 	}
 	state.samples[expected] = samples;
+	if (deps.debug) {
+		if (!state.debugKey) state.debugKey = "seq:" + ++debugSeqCounter;
+		deps.debug.noteReplyPcm(state.debugKey, samples); // VF3
+	}
 	appState.pendingText = expected === state.chunks.length - 1 ? null : state.text;
 	if (expected === state.chunks.length - 1) appState.pendingSpeechTag = "";
 	if (expected === state.chunks.length - 1) appState.pendingSpeechVoiceKey = "";
@@ -687,6 +694,7 @@ function handleReplyFrame(frame) {
 	}
 	if (st.ended || st.cancelled) return; // late frames never resurrect a finished or stopped turn (review F3)
 	const pcm = payloadToPcm16(frame.payload);
+	if (pcm.length) deps.debug?.noteReplyPcm("stream:" + frame.turnId, pcm); // VF3: copy the played PCM before sink push/cancel paths
 	if (pcm.length) { st.pending.push(pcm); st.pushed += pcm.length; }
 	ensureSink().then(() => flushStream(st)).catch(() => { st.cancelled = true; st.pending.length = 0; st.pushed = 0; }); // element fallback cannot stream (review F5)
 }
@@ -700,6 +708,7 @@ function handleReplyEnd(msg) {
 		streamTurns.set(turnId, st);
 	}
 	st.ended = true;
+	deps.debug?.finaliseReplyTurn("stream:" + turnId, st.cancelled ? "cancelled" : "ended"); // VF3
 	if (st.cancelled) { st.live = false; return; }
 	if (st.pushed < 2400) { const pad = new Int16Array(2400 - st.pushed); st.pending.push(pad); st.pushed += pad.length; } // prime a short final utterance (review F1)
 	if (sink && sinkMode === "worklet") flushStream(st);

@@ -392,13 +392,14 @@ test("MediaRecorder mime selection via isTypeSupported and decode retried once b
 	assert.match(body, /const rec = mimeType \? new MediaRecorder\(stream, \{ mimeType \}\) : new MediaRecorder\(stream\);/, "without a supported candidate (or isTypeSupported) the recorder uses default construction");
 	assert.match(body, /new Blob\(chunks, \{ type: rec\.mimeType \|\| "audio\/webm" \}\)/, "the recorded blob type still flows from rec.mimeType into the existing decode/send path");
 	const onstop = segmentIn(captureSrc, "rec.onstop = async () => {", "rec.start();");
-	const firstAt = onstop.indexOf("audio = await clipToWavBase64(blob);");
-	const retryAt = firstAt >= 0 ? onstop.indexOf("audio = await clipToWavBase64(blob);", firstAt + 1) : -1;
+	assert.match(onstop, /const retainForDebug = deps\.debug\?\.isEnabled\(\) === true;/, "VF3 L3: debug retention is snapshotted at stop time, so the arg is threaded through both decode attempts");
+	const firstAt = onstop.indexOf("audio = await clipToWavBase64(blob, retainForDebug);");
+	const retryAt = firstAt >= 0 ? onstop.indexOf("audio = await clipToWavBase64(blob, retainForDebug);", firstAt + 1) : -1;
 	const terminalAt = onstop.indexOf("This recording could not be decoded in this browser.");
 	assert.ok(firstAt >= 0 && retryAt > firstAt && terminalAt > retryAt, "decode is retried once before the terminal cannot-decode message");
-	assert.equal([...onstop.matchAll(/await clipToWavBase64\(blob\)/g)].length, 2, "exactly two decode attempts: the first try plus one retry");
+	assert.equal([...onstop.matchAll(/await clipToWavBase64\(blob, retainForDebug\)/g)].length, 2, "exactly two decode attempts: the first try plus one retry");
 	assert.match(onstop.slice(terminalAt), /if \(appState.convoOn\) exitConversation\(\);/, "a second decode failure still exits Conversation with today's message");
-	const clip = segmentIn(captureSrc, "async function clipToWavBase64(blob) {", "async function openMicStream() {"); // L1 flip: helper now sits between clipToWavBase64 and the entries
+	const clip = segmentIn(captureSrc, "async function clipToWavBase64(blob, retainForDebug) {", "async function openMicStream() {"); // L1 flip: helper now sits between clipToWavBase64 and the entries
 	assert.equal([...clip.matchAll(/new AudioContext\(\)/g)].length, 1, "each clip attempt creates a fresh AudioContext, so the retry decodes on a new context");
 	assert.match(clip, /decoded = await ctx\.decodeAudioData\(await blob\.arrayBuffer\(\)\);/, "the decode itself is unchanged");
 });

@@ -32,7 +32,7 @@ function bytesToBase64(bytes) {
 }
 
 // Browser clip (webm/ogg/mp4) -> 16 kHz mono WAV, the format the speech model takes.
-async function clipToWavBase64(blob) {
+async function clipToWavBase64(blob, retainForDebug) {
 	const ctx = new AudioContext();
 	let decoded;
 	try {
@@ -47,6 +47,7 @@ async function clipToWavBase64(blob) {
 	src.start();
 	const rendered = await off.startRendering();
 	const wav = await encodeWav(rendered.getChannelData(0), 16000).arrayBuffer();
+	if (retainForDebug && deps.debug?.isEnabled()) deps.debug.noteMicWav(new Uint8Array(wav)); // VF3: retain only when capture was on at stop time (L3 race guard; no copy while off)
 	return bytesToBase64(new Uint8Array(wav));
 }
 
@@ -200,10 +201,11 @@ async function startClipListening() {
 		setVoiceMsg("Transcribing…");
 		try {
 			let audio;
+			const retainForDebug = deps.debug?.isEnabled() === true; // VF3 L3: snapshot at stop time so a decode finishing after a later enable cannot capture pre-enable audio
 			try {
-				audio = await clipToWavBase64(blob);
+				audio = await clipToWavBase64(blob, retainForDebug);
 			} catch {
-				audio = await clipToWavBase64(blob); // retry once with a fresh AudioContext (clipToWavBase64 creates one per call)
+				audio = await clipToWavBase64(blob, retainForDebug); // retry once with a fresh AudioContext (clipToWavBase64 creates one per call)
 			}
 			if (gen !== appState.convoGen) { appState.sttPending = false; return; }
 			sendVoiceStt(audio, "audio/wav");
@@ -255,6 +257,7 @@ async function defaultCreateDetector(handlers, stream) {
 }
 
 function appendSamples(s, samples) {
+	if (s.turnId) deps.debug?.noteMicSamples(s.turnId, samples); // VF3: copy before queue/chunking so pre-roll and the <320 tail are kept for the bundle
 	for (let i = 0; i < samples.length; i++) s.queue.push(samples[i]);
 	while (s.turnId && s.queue.length >= STREAM_FRAME_SAMPLES) {
 		const chunk = s.queue.splice(0, STREAM_FRAME_SAMPLES);
@@ -282,6 +285,7 @@ function sessionOnSpeechStart(isRealStart) {
 	const s = streamSession;
 	if (!s?.alive || !appState.convoOn) return;
 	const phase = appState.convoPhase;
+	deps.debug?.record("speech-start", { ...deps.debug.snapshot(appState), real: isRealStart === true, replyPlaying: replyPlaying(), turnId: typeof s.turnId === "number" ? s.turnId : null }); // VF3
 	if (isRealStart && (phase === "speaking" || phase === "speak-waiting") && replyPlaying()) { deps.onBargeInSpeech?.(); return; } // B1: CONFIRMED-real speech over playback pauses it; provisional starts must not pre-empt (review F3)
 	if (phase === "speaking" || phase === "speak-waiting" || phase === "thinking" || phase === "transcribing") return;
 	if (replyPlaying()) return;
@@ -289,11 +293,13 @@ function sessionOnSpeechStart(isRealStart) {
 		s.turnId = beginTurn();
 		appState.convoPhase = "hearing";
 		flushPreRoll(s);
+		deps.debug?.record("speech-start-new-turn", { turnId: s.turnId }); // VF3
 		refreshConvoBtn();
 	} else if (phase === "waiting") {
 		sendTurnStart(); // resume: same turn id, turn.start re-sent
 		appState.convoPhase = "hearing";
 		flushPreRoll(s);
+		deps.debug?.record("speech-start-resumed", { turnId: typeof s.turnId === "number" ? s.turnId : null }); // VF3
 		refreshConvoBtn();
 	}
 }
@@ -313,12 +319,16 @@ function startBargeTurn() {
 	appState.convoPhase = "hearing";
 	flushPreRoll(s);
 	refreshConvoBtn();
+	deps.debug?.record("barge-turn-start", { turnId: s.turnId }); // VF3
 	return true;
 }
 function discardBargeTurn() {
 	const s = streamSession;
 	if (!s?.alive || s.turnId === null || (appState.convoPhase !== "hearing" && appState.convoPhase !== "waiting")) return false; // waiting: the barge utterance already ended (silence) inside the decision window, turnId retained (review F1)
+	const discardedBargeId = s.turnId;
 	s.discardTurnIds.add(s.turnId); // its later turn.closed must not force thinking (mirrors the misfire path)
+	deps.debug?.finaliseMicTurn(discardedBargeId, "barge-discarded"); // VF3
+	deps.debug?.record("barge-turn-discarded", { turnId: discardedBargeId }); // VF3
 	s.turnId = null;
 	s.queue.length = 0;
 	s.ring.length = 0;
@@ -341,7 +351,10 @@ function sessionOnVADMisfire() {
 	if (!s?.alive) return;
 	if (appState.convoPhase === "hearing" && s.turnId) {
 		sendTurnEnd("silence");
+		const misfireId = s.turnId;
 		s.discardTurnIds.add(s.turnId); // its later turn.closed must not force the thinking phase
+		deps.debug?.finaliseMicTurn(misfireId, "misfire-discarded"); // VF3
+		deps.debug?.record("vad-misfire", { turnId: misfireId }); // VF3
 		s.turnId = null;
 		s.queue.length = 0;
 		s.ring.length = 0;
@@ -355,23 +368,34 @@ function handleTurnClosed(msg) {
 	if (msg && typeof msg.turnId === "number" && s.discardTurnIds.has(msg.turnId)) {
 		s.discardTurnIds.delete(msg.turnId);
 		if (s.turnId === msg.turnId) s.turnId = null;
+		deps.debug?.finaliseMicTurn(msg.turnId, "discarded-close"); // VF3 (already finalised at discard; idempotent)
+		deps.debug?.record("turn-closed-discarded", { turnId: msg.turnId }); // VF3
 		return; // a misfire's close: stay listening, never force thinking
 	}
-	if (msg && typeof msg.turnId === "number" && s.turnId !== null && msg.turnId !== s.turnId) return;
+	if (msg && typeof msg.turnId === "number" && s.turnId !== null && msg.turnId !== s.turnId) {
+		deps.debug?.record("turn-closed-ignored", { turnId: msg.turnId, currentTurnId: s.turnId }); // VF3
+		return;
+	}
+	const closedTurnId = s.turnId;
 	s.turnId = null;
 	s.queue.length = 0;
 	const phase = appState.convoPhase;
 	if (appState.convoOn && (phase === "hearing" || phase === "waiting" || phase === "listening")) {
 		appState.convoPhase = "thinking";
 		appState.follow = true; // VF2: a completed spoken turn re-sticks to the newest reply (typed-send parity)
+		deps.debug?.record("turn-closed", { turnId: typeof closedTurnId === "number" ? closedTurnId : null, phase }); // VF3
+		if (typeof closedTurnId === "number") deps.debug?.finaliseMicTurn(closedTurnId, "closed"); // VF3
 		refreshConvoBtn();
 		armConvoThinkingGrace?.(); // strand recovery if no reply is ever spoken for this turn
+	} else if (typeof closedTurnId === "number") {
+		deps.debug?.finaliseMicTurn(closedTurnId, "closed"); // VF3 M1: close arrived but the thinking gate did not apply
 	}
 }
 function stopStreamSession() {
 	const s = streamSession;
 	if (!s?.alive) return;
 	s.alive = false;
+	if (typeof s.turnId === "number") deps.debug?.finaliseMicTurn(s.turnId, "session-stopped"); // VF3 M1: stopping mid-turn still retains the audio
 	streamSession = null;
 	appState.discardNextClip = false; // exitConversation sets it for any micStop; this session has no clip to discard
 	try { s.detector?.destroy?.(); } catch { /* best-effort VAD teardown */ }

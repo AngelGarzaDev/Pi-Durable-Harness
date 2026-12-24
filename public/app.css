@@ -669,7 +669,7 @@ body.busy #sendlabel { display: inline; }
 .attachmenu { position: absolute; bottom: calc(100% + .5rem); left: 0; z-index: 20; display: flex; flex-direction: column; gap: .15rem; padding: .35rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); } /* literal: scrim (shadow) */
 #f .attachmenu button { height: auto; padding: .4rem .8rem; border-radius: var(--radius-sm); border-color: transparent; background: none; text-align: left; white-space: nowrap; }
 #f .attachmenu button:hover:not(:disabled) { background: var(--ghost-hover); }
-#convo[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+#convo[aria-pressed="true"], #voicedebug[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 #f .voicebtn.recording { background: var(--recording-bg); color: var(--recording-fg); border-color: transparent; }
 html:not(.voice-on) #audiomsg { display: none; }
 html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
