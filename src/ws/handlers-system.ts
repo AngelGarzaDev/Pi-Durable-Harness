@@ -8,8 +8,9 @@
 // (config/models->ctx.config/ctx.models); imports from the owning modules keep their
 // identical names. publicError itself stays server-local until PR2-6 moves it into
 // src/ws/router.ts. This module never imports src/server.ts.
-import { checkAudioUrl, checkTtsEmotion, saveAudioUrls } from "../integrations/audio-settings.js";
-import { makeVoice } from "../bootstrap.js";
+import { checkAudioUrl, checkTtsEmotion, checkTtsModel, saveAudioUrls, isTurboTtsModel } from "../integrations/audio-settings.js";
+import { readVoiceSample, setVoiceSampleEnrolled, voiceSampleMime } from "../integrations/voice-sample.js";
+import { audioUrlsNow, makeVoice } from "../bootstrap.js";
 import { checkProviderKeyFormat, clearProviderKey, PROVIDER_SECRET_BY_ID, setProviderKey } from "../secrets/credentials.js";
 import { checkCustomBaseUrl, checkCustomProviderDef, compileCustomProvider, testCustomProviderConnection } from "../providers/custom-providers.js";
 import { customProviderSecretName, isCustomProviderIdShape, registerCustomProviderId, unregisterCustomProviderId } from "../chats/settings.js";
@@ -224,9 +225,51 @@ export const handleAudioUrl: WsHandler<"audio.url"> = async (ctx, socket, msg) =
 		if (!checked.ok) return sendResult(socket, false, { error: checked.error });
 		checkedEmotion = checked.emotion;
 	}
-	saveAudioUrls(ctx.config.dataDir, checkedTts.url, checkedStt.url, checkedEmotion);
+	let checkedModel: string | undefined;
+	if (msg.ttsModel !== undefined) {
+		const checked = checkTtsModel(msg.ttsModel);
+		if (!checked.ok) return sendResult(socket, false, { error: checked.error });
+		checkedModel = checked.model;
+	}
+	const prevVoice = ctx.voice;
+	const prevUrls = audioUrlsNow(ctx.config);
+	const prevSample = readVoiceSample(ctx.config.dataDir);
+	saveAudioUrls(ctx.config.dataDir, checkedTts.url, checkedStt.url, checkedEmotion, checkedModel);
+	const urls = audioUrlsNow(ctx.config);
+	// A saved address or model change can invalidate (or enable) the cloned voice, so re-enrol the sample
+	// with the server now configured. Enrolment runs on a temporary client that is NOT assigned to
+	// ctx.voice: until the enrolled flag is settled the old client keeps answering speech consistently with
+	// the old flag, so no window names a voice the new server does not have. Only then is the client rebuilt.
+	try {
+		const sample = readVoiceSample(ctx.config.dataDir);
+		if (sample && !isTurboTtsModel(urls.ttsModel)) {
+			const enrolClient = makeVoice(ctx.config);
+			if (enrolClient.ttsAvailable) {
+				try {
+					await enrolClient.enrollVoice(sample.bytes, sample.meta.fileName, voiceSampleMime(sample.meta.ext));
+					setVoiceSampleEnrolled(ctx.config.dataDir, true, sample.meta);
+				} catch (error) {
+					console.error("voice sample re-enrolment failed:", error);
+					setVoiceSampleEnrolled(ctx.config.dataDir, false, sample.meta);
+				}
+			} else if (sample.meta.enrolled) {
+				setVoiceSampleEnrolled(ctx.config.dataDir, false, sample.meta);
+			}
+		} else if (sample?.meta.enrolled) {
+			setVoiceSampleEnrolled(ctx.config.dataDir, false, sample.meta);
+		}
+	} catch (error) {
+		console.error("voice sample re-enrolment failed after saving audio URLs:", error);
+	}
+	// The previous TTS server still holds its copy of the sample; when the address moved or the model became
+	// the clone-incapable default, tell it to drop the voice (best-effort, without blocking the reply).
+	if (prevSample?.meta.enrolled && (prevUrls.ttsUrl !== urls.ttsUrl || isTurboTtsModel(urls.ttsModel))) {
+		void prevVoice.deregisterVoice().catch((error) => {
+			console.error("voice sample deregistration on the previous TTS server failed:", error);
+		});
+	}
 	// The URLs are saved; rebuilding the client or writing the audit line must not flip the reply to a
-	// failure for an already-saved change, so both are best-effort (logged; the old client is kept on failure).
+	// failure for an already-saved change, so it is best-effort (logged; the old client is kept on failure).
 	try {
 		ctx.voice = makeVoice(ctx.config);
 	} catch (error) {

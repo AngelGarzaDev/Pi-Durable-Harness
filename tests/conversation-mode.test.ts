@@ -318,10 +318,11 @@ test("startListening VAD poll wiring: start after rec.start(), suspended never c
 	// V0-1 flip (same-strength): each voice module now imports exactly the pure helpers it uses;
 	// app.js keeps only speechCacheKey (the voice-audio handler's cache writes).
 		// S1b flip (same-strength): encodeWav joined the player import for the element fallback encode.
-	assert.match(playerSrc, /import \{ cleanForSpeech, splitSpeechChunks, applyEmotionTag, speechCacheKey, encodeWav \} from "\.\.\/views\/voice-view\.js";/, "player.js imports the pure speech helpers it uses");
+		// TTS-VOICE-CLONE flip (same-strength): speechVoiceKey joined both imports for model/voice cache keys; app.js now keeps speechCacheKey + speechVoiceKey; speechEmotionTag joined the player import (turbo-only emotion tags).
+	assert.match(playerSrc, /import \{ cleanForSpeech, splitSpeechChunks, applyEmotionTag, speechCacheKey, speechVoiceKey, speechEmotionTag, encodeWav \} from "\.\.\/views\/voice-view\.js";/, "player.js imports the pure speech helpers it uses");
 	assert.match(captureSrc, /import \{ encodeWav, vadStep, VAD_POLL_MS \} from "\.\.\/views\/voice-view\.js";/, "capture.js imports the pure vadStep and poll constant (plus encodeWav for clip conversion)");
 	assert.match(conversationSrc, /import \{ autoReadStep \} from "\.\.\/views\/voice-view\.js";/, "conversation.js imports autoReadStep");
-	assert.match(src, /import \{ speechCacheKey \} from "\.\/views\/voice-view\.js";/, "app.js keeps the speechCacheKey import its voice-audio handler uses");
+	assert.match(src, /import \{ speechCacheKey, speechVoiceKey \} from "\.\/views\/voice-view\.js";/, "app.js keeps the speechCacheKey/speechVoiceKey imports its voice-audio handler uses");
 	const recStartAt = body.indexOf("rec.start();");
 	const startVadAt = body.indexOf("startVad();");
 	assert.ok(recStartAt >= 0 && startVadAt > recStartAt, "the VAD poll starts after rec.start()");

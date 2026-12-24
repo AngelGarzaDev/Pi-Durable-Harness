@@ -4,7 +4,7 @@ import { isKeepGoingContinuation } from "./views/keep-going-view.js";
 import { stripVoiceMarker } from "./views/spoken-view.js";
 import { isTurnLimitContinuation } from "./views/turn-limit-view.js";
 import { answerMessage, questionHint, optionForKey } from "./views/ask-view.js";
-import { speechCacheKey } from "./views/voice-view.js";
+import { speechCacheKey, speechVoiceKey } from "./views/voice-view.js";
 import { createPlayer, wavToPcm16 } from "./voice/player.js";
 import { createCapture } from "./voice/capture.js";
 import { createConversation } from "./voice/conversation.js";
@@ -70,7 +70,7 @@ import {
 	wsNewName, wsFooter, wsDiscard, thinkingSelect, instrText, instrMsg,
 	schedText, schedKind, schedMsg, schedList, localTz, gitRemoteForm,
 	gitRemoteInput, gitRemoteMsg, githubReposList, githubPairForm, githubPairRepo, githubPairSecret,
-	githubPairMsg, githubTestRepo, githubTestToken, githubTestBtn, ttsUrlInput, sttUrlInput, ttsEmotionSelect, audioUrlMsg,
+	githubPairMsg, githubTestRepo, githubTestToken, githubTestBtn, ttsUrlInput, sttUrlInput, ttsEmotionSelect, audioUrlMsg, ttsModelInput, ttsSampleFile, ttsSampleUploadBtn, ttsSampleDeleteBtn, ttsSampleMsg, ttsSampleStatus,
 	keySource, keyInput, keyMsg, keyClear, customProvId, customProvName, customProvBaseUrl, customProvModels,
 	customProvContext, customProvMaxTokens, customProvKey, customProvMsg, customProvList, secretsList, secretsForm,
 	portalMsg, portalStatusLine, portalHosts, portalAdd, portalTestOut, secretsMsg,
@@ -109,6 +109,7 @@ function resetSocketState() {
 	appState.ttsLate = false;
 	appState.pendingText = null;
 	appState.pendingSpeechTag = "";
+	appState.pendingSpeechVoiceKey = "";
 	appState.retiredTtsGen = null; // a dead socket will never deliver the retired response
 	appState.pendingBlockedPlay = null; // a dead socket leaves no blocked chunk to gesture-resume
 	invalidateSpeechSequence(); // a dead socket will never deliver chunked speech either
@@ -2718,7 +2719,7 @@ function onVoiceAudioMessage(msg) {
 		try {
 			const samples = wavToPcm16(Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0)));
 			if (retiredChunks === 1 && lateText) appState.cachedSpeech = { text: lateText, samples: [samples] };
-			if (retiredChunks === 1 && lateText) appState.cachedSpeechKey = speechCacheKey(lateText, appState.pendingSpeechTag);
+			if (retiredChunks === 1 && lateText) appState.cachedSpeechKey = speechCacheKey(lateText, appState.pendingSpeechTag, appState.pendingSpeechVoiceKey || speechVoiceKey(appState.current));
 		} catch {
 			if (!appState.convoOn && retiredChunks === 1) setVoiceMsg("The speech server returned audio this browser could not play.");
 		}
@@ -2732,13 +2733,14 @@ function onVoiceAudioMessage(msg) {
 				const samples = wavToPcm16(Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0)));
 				if (lateChunks === 1) {
 					appState.cachedSpeech = { text: lateText, samples: [samples] };
-					appState.cachedSpeechKey = speechCacheKey(lateText, appState.pendingSpeechTag);
+					appState.cachedSpeechKey = speechCacheKey(lateText, appState.pendingSpeechTag, appState.pendingSpeechVoiceKey || speechVoiceKey(appState.current));
 				}
 			} catch {
 				if (lateChunks === 1) setVoiceMsg("The speech server returned audio this browser could not play.");
 			}
 			appState.pendingText = null;
 			appState.pendingSpeechTag = "";
+			appState.pendingSpeechVoiceKey = "";
 			appState.ttsLate = false;
 			appState.deadSpeechChunks = null;
 			if (appState.convoOn) exitConversation(); // late audio is handled above, never played, and ends a conversation
@@ -3746,12 +3748,20 @@ document.getElementById("wsagentsform").onsubmit = (e) => {
 	formStatus(wsAgentsMsg, "Saving…", "info");
 	void wsRequester.request({ type: "workspace.agents-save", folder: appState.wsFolder, text: wsAgents.value }).catch(reportSaveError);
 };
+function renderTtsSampleStatus(meta) {
+	if (!ttsSampleStatus) return;
+	if (!meta) ttsSampleStatus.textContent = "No voice sample saved.";
+	else ttsSampleStatus.textContent = "Voice sample: " + meta.fileName + " (" + meta.ext + ", " + meta.bytes + " bytes) - " + (meta.enrolled ? "enrolled on the TTS server." : "saved, not enrolled yet (save the Voice server settings to enrol it).");
+	if (ttsSampleDeleteBtn) ttsSampleDeleteBtn.disabled = !meta;
+}
 function showSettings(msg) {
 	const previousTtsEmotion = appState.current?.ttsEmotion;
+	const previousTtsModel = appState.current?.ttsModel;
+	const previousSampleJson = JSON.stringify(appState.current?.ttsVoiceSample ?? null);
 	appState.current = msg;
 	// A changed Voice style drops the replay cache at once (the speechCacheKey check would refuse a
 	// wrong-emotion replay regardless); an unchanged echo keeps instant replay.
-	if (previousTtsEmotion !== undefined && msg.ttsEmotion !== undefined && previousTtsEmotion !== msg.ttsEmotion) { appState.cachedSpeech = null; appState.cachedSpeechKey = ""; }
+	if ((previousTtsEmotion !== undefined && msg.ttsEmotion !== undefined && previousTtsEmotion !== msg.ttsEmotion) || (previousTtsModel !== undefined && msg.ttsModel !== undefined && previousTtsModel !== msg.ttsModel) || previousSampleJson !== JSON.stringify(msg.ttsVoiceSample ?? null)) { appState.cachedSpeech = null; appState.cachedSpeechKey = ""; }
 	// About shows the running version (updates are applied host-side with scripts/update.sh).
 	const verEl = document.getElementById("appversion");
 	if (verEl) {
@@ -3768,6 +3778,8 @@ function showSettings(msg) {
 	if (msg.ttsUrl !== undefined && document.activeElement !== ttsUrlInput) ttsUrlInput.value = msg.ttsUrl;
 	if (msg.sttUrl !== undefined && document.activeElement !== sttUrlInput) sttUrlInput.value = msg.sttUrl;
 	if (msg.ttsEmotion !== undefined && ttsEmotionSelect && document.activeElement !== ttsEmotionSelect) ttsEmotionSelect.value = msg.ttsEmotion;
+	if (msg.ttsModel !== undefined && ttsModelInput && document.activeElement !== ttsModelInput) ttsModelInput.value = msg.ttsModel;
+	if (msg.ttsVoiceSample !== undefined || msg.hasTtsVoiceSample !== undefined) renderTtsSampleStatus(msg.ttsVoiceSample ?? null);
 	fillModelSelect(modelSelect, msg.models);
 	renderCustomProviders(msg.customProviders ?? []);
 	fillModelSelect(reviewerSelect, msg.models, "Reviewer: same as chat");
@@ -3907,7 +3919,8 @@ document.getElementById("audioform").onsubmit = (e) => {
 	ttsUrlInput.blur();
 	sttUrlInput.blur();
 	if (ttsEmotionSelect) ttsEmotionSelect.blur();
-	void wsRequester.request({ type: "audio.url", ttsUrl: ttsUrlInput.value, sttUrl: sttUrlInput.value, ttsEmotion: ttsEmotionSelect ? ttsEmotionSelect.value : "" }).catch((err) => {
+	if (ttsModelInput) ttsModelInput.blur();
+	void wsRequester.request({ type: "audio.url", ttsUrl: ttsUrlInput.value, sttUrl: sttUrlInput.value, ttsEmotion: ttsEmotionSelect ? ttsEmotionSelect.value : "", ttsModel: ttsModelInput ? ttsModelInput.value : "" }).catch((err) => {
 		if (seq !== audioSaveSeq) return; // a newer submit owns the flag and status now
 		// A transport failure produces no server reply to clear audioSaving (its result/error
 		// branches do), so release the flag here or it eats the next unrelated error.
@@ -3915,6 +3928,32 @@ document.getElementById("audioform").onsubmit = (e) => {
 		if (!(err && typeof err === "object" && /** @type {{ serverReported?: unknown }} */ (err).serverReported)) formStatus(audioUrlMsg, err instanceof Error && err.message ? err.message : "Request failed. Please try again.", "error");
 	});
 };
+if (ttsSampleUploadBtn) ttsSampleUploadBtn.onclick = () => { void (async () => {
+	const file = ttsSampleFile && ttsSampleFile.files ? ttsSampleFile.files[0] : null;
+	if (!file) { formStatus(ttsSampleMsg, "Choose a voice sample file first.", "warn"); return; }
+	formStatus(ttsSampleMsg, "Uploading...", "info");
+	try {
+		const res = await fetch("/voice-sample", { method: "POST", headers: { "x-file-name": encodeURIComponent(file.name) }, body: file });
+		const data = await res.json().catch(() => ({}));
+		if (!res.ok || !data.ok) { formStatus(ttsSampleMsg, data.error || "Upload failed.", "error"); return; }
+		if (appState.current) { appState.current.ttsVoiceSample = data.ttsVoiceSample ?? null; appState.current.hasTtsVoiceSample = true; }
+		appState.cachedSpeech = null; appState.cachedSpeechKey = "";
+		renderTtsSampleStatus(data.ttsVoiceSample ?? null);
+		formStatus(ttsSampleMsg, data.notice || "Voice sample saved.", data.ttsVoiceSample && data.ttsVoiceSample.enrolled ? "ok" : "warn");
+	} catch { formStatus(ttsSampleMsg, "Upload failed. Please try again.", "error"); }
+})(); };
+if (ttsSampleDeleteBtn) ttsSampleDeleteBtn.onclick = () => { void (async () => {
+	formStatus(ttsSampleMsg, "Removing...", "info");
+	try {
+		const res = await fetch("/voice-sample", { method: "DELETE" });
+		const data = await res.json().catch(() => ({}));
+		if (!res.ok || !data.ok) { formStatus(ttsSampleMsg, data.error || "Remove failed.", "error"); return; }
+		if (appState.current) { appState.current.ttsVoiceSample = null; appState.current.hasTtsVoiceSample = false; }
+		appState.cachedSpeech = null; appState.cachedSpeechKey = "";
+		renderTtsSampleStatus(null);
+		formStatus(ttsSampleMsg, "Voice sample removed.", "ok");
+	} catch { formStatus(ttsSampleMsg, "Remove failed. Please try again.", "error"); }
+})(); };
 document.getElementById("settings").onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(settingsMsg, "Applying…", "info");

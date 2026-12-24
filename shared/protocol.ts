@@ -31,7 +31,7 @@ export type ClientMessage =
 	// Voice status (audio.cpp) stays on the main socket; voice.stt/voice.tts moved to the
 	// voice socket (the VoiceClientMessage union below, PLAN V0-2).
 	| { type: "voice.status" } & RequestMeta
-	| { type: "audio.url"; ttsUrl: string; sttUrl: string; ttsEmotion?: string } & RequestMeta
+	| { type: "audio.url"; ttsUrl: string; sttUrl: string; ttsEmotion?: string; ttsModel?: string } & RequestMeta
 	| { type: "chat.abort" } & RequestMeta
 	| { type: "chat.fork"; entryId: number } & RequestMeta
 	| { type: "chat.delete"; conversationId: number | string } & RequestMeta
@@ -187,7 +187,7 @@ export type ServerMessage =
 	| { type: "error"; message: string }
 	| { type: "result"; ok: boolean; error?: string; kind?: "answer" | "push" | "delegate-cancel" | "api-key"; taskId?: number; key?: string; conversationId?: number; reauth?: true; restoreText?: string; requestId?: string }
 	| { type: "open"; conversationId: number; title: string; instructions: string; modelInstructions: string; folder: string; folderNotice: string | null; pushAllow: boolean; subagent: { role: string; parentId: string } | null }
-	| { type: "settings"; settings: unknown; models: unknown; contextWindow: number; gitRemoteUrl: string; githubRepos: { repo: string; secret: string }[]; ttsUrl: string; sttUrl: string; ttsEmotion: string; search: { provider: string; baseUrl: string | null; providers: { id: string; label: string; hasKey: boolean; needsKey: boolean; customUrl: boolean }[] }; version: string; gitSha: string; customProviders?: { id: string; name?: string; baseUrl: string; models: string[]; contextWindow?: number; maxTokens?: number; hasKey: boolean }[] }
+	| { type: "settings"; settings: unknown; models: unknown; contextWindow: number; gitRemoteUrl: string; githubRepos: { repo: string; secret: string }[]; ttsUrl: string; sttUrl: string; ttsEmotion: string; ttsModel?: string; hasTtsVoiceSample?: boolean; ttsVoiceSample?: { fileName: string; ext: string; bytes: number; uploadedAt: string; enrolled: boolean } | null; search: { provider: string; baseUrl: string | null; providers: { id: string; label: string; hasKey: boolean; needsKey: boolean; customUrl: boolean }[] }; version: string; gitSha: string; customProviders?: { id: string; name?: string; baseUrl: string; models: string[]; contextWindow?: number; maxTokens?: number; hasKey: boolean }[] }
 	| { type: "chats"; chats: unknown; granted: string[]; pinned: string[]; chatOrder: Record<string, number[]>; mainId: number; attention: unknown }
 	| { type: "chats-working"; working: Record<string, string>; attention: unknown; failed: Record<string, string> }
 	| { type: "schedules"; schedules: unknown }

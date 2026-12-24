@@ -72,13 +72,15 @@ services:
       AUDIO_URL: ${AUDIO_URL:-}
       AUDIO_TTS_URL: ${AUDIO_TTS_URL:-}
       AUDIO_STT_URL: ${AUDIO_STT_URL:-}
+      AUDIO_TTS_MODEL: ${AUDIO_TTS_MODEL:-chatterbox-turbo}
+      AUDIO_TTS_EMOTION: ${AUDIO_TTS_EMOTION:-}
       TURN_SERVICE_URL: ${TURN_SERVICE_URL:-}
       TURN_FALLBACK_SILENCE_MS: ${TURN_FALLBACK_SILENCE_MS:-3000}
     secrets: [anthropic_api_key, app_token, runner_token, master_key]
     volumes: ["app-data:/data"]
     # Published on all interfaces by default (LAN access). Set APP_BIND=127.0.0.1 in the env file to keep it on this machine only.
     ports: ["${APP_BIND:-0.0.0.0}:${APP_PORT:-8787}:8787"]
-    networks: [edge, tools]
+    networks: [edge, tools, tts]
     depends_on:
       runner: { condition: service_healthy }
     healthcheck:
@@ -184,6 +186,35 @@ services:
       timeout: 5s
       retries: 3
 
+  # Original Chatterbox TTS sidecar (TTS-VOICE-CLONE): the bundled 500M model that can clone a
+  # voice from an enrolled sample. Internal only (tts network, no published port); off unless
+  # started with --profile chatterbox. The app reaches it by service name as
+  # http://chatterbox:8000 when that address is saved in the Voice panel (TTS url), and the
+  # non-turbo model name (e.g. chatterbox) is set there too. Enrolled voice samples are stored
+  # in the chatterbox-voices volume inside this service only.
+  chatterbox:
+    build:
+      context: ./services/chatterbox
+    image: ${PDW_IMAGE_PREFIX:-pi-durable-web}/chatterbox:${PDW_TAG:-local}
+    profiles: [chatterbox]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8000"
+      VOICES_DIR: /voices
+      CHATTERBOX_DEVICE: ${CHATTERBOX_DEVICE:-cpu}
+    volumes: ["chatterbox-voices:/voices"]
+    networks: [tts]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   # Optional HTTPS terminator: Caddy reverse-proxies the app and obtains/renews certificates for
   # PDW_DOMAIN (deploy/Caddyfile). Off by default; enable with --profile https, set PDW_DOMAIN to a
   # public hostname that resolves to this host, and set TRUST_PROXY=1 + SECURE_COOKIES=1 in the env
@@ -214,6 +245,7 @@ networks:
   edge: {}                 # normal bridge: app and egress reach the outside
   tools: { internal: true } # no route to the outside world: app <-> runner <-> turn only
   private: { internal: true } # runner <-> browser <-> egress <-> turn only: no route out except through egress
+  tts: { internal: true } # app <-> chatterbox only: internal, runner cannot reach the unauthenticated sidecar
 
 secrets:
   anthropic_api_key:
@@ -232,3 +264,4 @@ volumes:
   workspace: {}
   caddy-data: {}
   caddy-config: {}
+  chatterbox-voices: {}

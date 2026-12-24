@@ -35,7 +35,8 @@ import { AGENTS_HEADER, stripLegacyBlock } from "./folders/agents-md.js";
 import { PortalStore } from "./secrets/portal.js";
 import { VoiceClient, DEFAULT_TIMEOUT_MS } from "./integrations/voice.js";
 import { TurnClient } from "./integrations/turn.js";
-import { loadSavedAudioUrls, resolveAudioUrls } from "./integrations/audio-settings.js";
+import { loadSavedAudioUrls, resolveAudioUrls, isTurboTtsModel } from "./integrations/audio-settings.js";
+import { loadVoiceSampleMeta, VOICE_SAMPLE_NAME } from "./integrations/voice-sample.js";
 import { loadVoiceChats, saveVoiceChats } from "./chats/voice-chats.js";
 import { loadFolderPins } from "./folders/folder-pins.js";
 import { loadChatOrder, saveChatOrder, type ChatOrder } from "./folders/chat-order.js";
@@ -222,12 +223,16 @@ export interface PostHarnessState {
 // env defaults). Audio is handled here, never by the runner, and is not stored. The client is rebuilt when the
 // GUI settings change.
 export function audioUrlsNow(config: Config) {
-	return resolveAudioUrls(loadSavedAudioUrls(config.dataDir), { ttsUrl: config.audioTtsUrl, sttUrl: config.audioSttUrl, legacyUrl: config.audioUrl, ttsEmotion: config.audioTtsEmotion });
+	return resolveAudioUrls(loadSavedAudioUrls(config.dataDir), { ttsUrl: config.audioTtsUrl, sttUrl: config.audioSttUrl, legacyUrl: config.audioUrl, ttsEmotion: config.audioTtsEmotion, ttsModel: config.audioTtsModel });
 }
 
 export function makeVoice(config: Config): VoiceClient {
 	const urls = audioUrlsNow(config);
-	return new VoiceClient({ ttsBaseUrl: urls.ttsUrl, sttBaseUrl: urls.sttUrl, sttModel: config.audioSttModel, ttsModel: config.audioTtsModel, timeoutMs: DEFAULT_TIMEOUT_MS });
+	// The cloned voice is named only for a non-default model with an enrolled sample: the default turbo
+	// server rejects a voice field, and an unenrolled sample must not be promised to the speech server.
+	const sampleMeta = !isTurboTtsModel(urls.ttsModel) ? loadVoiceSampleMeta(config.dataDir) : null;
+	const ttsVoice = sampleMeta?.enrolled ? VOICE_SAMPLE_NAME : undefined;
+	return new VoiceClient({ ttsBaseUrl: urls.ttsUrl, sttBaseUrl: urls.sttUrl, sttModel: config.audioSttModel, ttsModel: urls.ttsModel, ttsVoice, timeoutMs: DEFAULT_TIMEOUT_MS });
 }
 
 export function makeTurn(config: Config): TurnClient {

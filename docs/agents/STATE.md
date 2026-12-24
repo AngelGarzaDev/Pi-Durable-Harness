@@ -1,5 +1,13 @@
 # STATE
 
+## agent_c (2026-12-24) — TTS-VOICE-CLONE reviewer fixes applied, committing (branch agent/c-tts-voice-clone, claimed 6dd4a3d)
+
+- Current task: TTS-VOICE-CLONE (owner verbatim in PLAN). Two commits planned: (1) app compatibility — saved ttsModel, POST/DELETE /voice-sample app-side with enrolment, voice field only for non-turbo models; (2) services/chatterbox sidecar + compose profile service. Researcher verdicts recorded FIRST in NOTES (2026-12-24 entry); implemented + gated 2026-12-24 (one commit for the card incl. sidecar — see NOTES gates entry).
+- In flight: none. Reviewer REQUEST-CHANGES (actual 13 findings; correction entry in NOTES — the earlier condensed entry mislisted them) fixed in Batches A/B/C. Next: one-commit named-files commit (agent_c), push/PR/CI/merge pinned, release claim 6dd4a3d line, closeout PR.
+- How to run/test: in checkout `/workspace/durable-web-a/.worktrees/agent_c`: `node --import tsx --test tests/<file>.test.ts` targeted; `npm test` full (baseline 2375 = 2317 pass / 22 fail bwrap env / 36 skipped). Local typecheck panics without /proc — CI authoritative. Slots pi-durable-web-c:18789 / -c-2:18889 unused; prod 8787/8790 never touch.
+- Known failures: full suite 2437 = 2379 pass / 22 fail / 36 skipped — exact baseline container env fails. Targeted 14 files 194 = 193 pass / 0 fail / 1 skipped. Python/build of services/chatterbox unverified locally (no python in container); Dockerfile bakes weights at build by construction; chatterbox-tts unpinned pending first verified build (see NOTES correction entry).
+- Needs the user: nothing. (Optional later decision: probe the operator audio.cpp server for a non-turbo original entry — unverified; the bundled sidecar covers cloning regardless.)
+
 ## agent_b (2026-12-24) — CHILD-SETTINGS CLOSED (PR #654 merged e19345e0614a7c594b7874d97e04feec2befcec2, pinned 4e7a9e9377932922649245474209cc6b279cdec2, CI green; closeout in this PR)
 
 - Current task: CACHE card CHILD-SETTINGS (docs/agents/cards/CACHE.md lines 13-22; bug docs/bugs/settings-save-rewrites-subagents.md, severity high). Build per card: applyChat treats taskOwned/subagentParents chats as subagents (parent-id switch lookups, child:true), applySettings child branch re-applies only extensions selection + cwd, export selectionForChild. Test-first in new tests/child-settings.test.ts.
