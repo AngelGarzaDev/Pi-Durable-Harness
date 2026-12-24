@@ -33,6 +33,7 @@
   --k-steer: #7aa2f7; --k-steer-tint: rgba(122,162,247,.14);
   --k-spoken: #7aa2f7; --k-spoken-tint: rgba(122,162,247,.14);
   --k-answer: #4fc38a; --k-answer-tint: rgba(79,195,138,.13);
+  --k-question: #97a6ba; --k-question-tint: rgba(151,166,186,.13);
   --k-note: #9aa1b0; --k-note-tint: rgba(154,161,176,.12);
   --k-thinking: #b39dfa; --k-thinking-tint: rgba(179,157,250,.13);
   --k-work: #e7b04b; --k-work-tint: rgba(231,176,75,.13);
@@ -767,7 +768,7 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
 .showfilter button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 /* CONV-HIDE: conversation mode also hides subagent rows and history-folded bands; CONV-HIDE-FAILED (owner 2026-12-23): failed work runs hidden in conversation mode too; Problems mode still keeps them. */
 #transcript.show-conversation :is(.kind-work, .kind-thinking, .kind-note, .kind-event, .kind-subagent, .kind-fold) { display: none; }
-#transcript.show-problems :is(.kind-you, .kind-spoken, .kind-steer, .kind-answer, .kind-note, .kind-thinking, .kind-fold) { display: none; }
+#transcript.show-problems :is(.kind-you, .kind-spoken, .kind-steer, .kind-answer, .kind-question, .kind-note, .kind-thinking, .kind-fold) { display: none; }
 #transcript.show-problems .kind-work:not(.run-has-error) { display: none; }
 #transcript.show-problems .kind-event:not(.pill-fail) { display: none; }
 /* Finished background reports are not problems (they were hidden as kind-you before WA-7's subagent kind); errored ones stay visible. */

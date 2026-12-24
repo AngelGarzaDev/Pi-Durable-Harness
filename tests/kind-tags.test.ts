@@ -23,6 +23,8 @@ test("kind mapping: user, phase, tool and pill sources", () => {
 	assert.equal(kindForTool({ tool: "read" }), "work");
 	assert.equal(kindForTool({ tool: "read", isError: true }), "error");
 	assert.equal(kindForTool({}), "work");
+	assert.equal(kindForTool({ tool: "ask_user" }), "question");
+	assert.equal(kindForTool({ tool: "ask_user", isError: true }), "question");
 	assert.equal(pillKindFor("bc.fold"), "fold");
 	assert.equal(pillKindFor("bc.unfold"), "fold");
 	assert.equal(pillKindFor("pi.compaction"), "fold");
@@ -71,6 +73,9 @@ test("app.js wires kinds through items(), the box builder and tool rows (statics
 	assert.match(app, /kindForUser\(rawUserText\)/, "user items carry their kind (spoken detection)");
 	assert.match(app, /kind: kindForAssistantPhase\(phase\)/, "assistant items carry their kind");
 	assert.match(app, /kind: kindForTool\(\{ tool: msg\.toolName/, "tool results carry their kind");
+	assert.match(app, /b\.name === "ask_user"/, "ask_user calls become question boxes");
+	assert.match(app, /msg\.toolName === "ask_user"/, "ask_user results become answer boxes");
+	assert.ok((app.match(/kind: "question"/g) ?? []).length >= 2, "both ask items carry kind question");
 	assert.match(app, /kindClass\(it\.kind\)/, "blocks and tool rows get the kind class");
 	assert.match(app, /kindIcon\(it\.kind\)/, "blocks get the gutter icon");
 	assert.match(app, /kind: pill\.kind \?\? "event"/, "pills carry the pillFor kind");

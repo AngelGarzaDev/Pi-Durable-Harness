@@ -160,7 +160,7 @@ test("FILTER-INTEGRATION-PIN: paint target, mode mapping and renderer kinds matc
 	const conversationHidden = isList("#transcript.show-conversation :is(");
 	assert.deepEqual(conversationHidden, ["event", "fold", "note", "subagent", "thinking", "work"], "conversation hide list (failed runs included via plain .kind-work)");
 	const problemsAlwaysHidden = isList("#transcript.show-problems :is(");
-	assert.deepEqual(problemsAlwaysHidden, ["answer", "fold", "note", "spoken", "steer", "thinking", "you"], "problems always-hide list");
+	assert.deepEqual(problemsAlwaysHidden, ["answer", "fold", "note", "question", "spoken", "steer", "thinking", "you"], "problems always-hide list");
 
 	// Conditional problems rules (work/event already exact-pinned above; pin the rest here).
 	assert.match(css, /#transcript\.show-problems \.kind-subagent\[data-report-status="done"\],\n#transcript\.show-problems \.kind-subagent\[data-report-status="finished"\] \{ display: none; \}/, "problems hides finished subagent reports (done and finished statuses)");
@@ -168,7 +168,7 @@ test("FILTER-INTEGRATION-PIN: paint target, mode mapping and renderer kinds matc
 	assert.doesNotMatch(css, /#transcript\.show-everything/, "everything mode has no CSS hide rules by design");
 
 	// Partition: every KINDS entry is classified in each filtered mode, so a new kind fails here until classified.
-	assert.deepEqual(KINDS.filter((k) => !conversationHidden.includes(k)).sort(), ["answer", "error", "spoken", "steer", "you"], "conversation keeps only the conversational kinds plus error (see ancestry pins below)");
+	assert.deepEqual(KINDS.filter((k) => !conversationHidden.includes(k)).sort(), ["answer", "error", "question", "spoken", "steer", "you"], "conversation keeps only the conversational kinds plus error (see ancestry pins below)");
 	assert.deepEqual(KINDS.filter((k) => !problemsAlwaysHidden.includes(k)).sort(), ["error", "event", "subagent", "work"], "problems always-hide list leaves only conditionally-kept kinds");
 	for (const kind of [...conversationHidden, ...problemsAlwaysHidden]) {
 		assert.ok(KINDS.includes(kind), "CSS-listed kind " + kind + " is a renderer kind");
