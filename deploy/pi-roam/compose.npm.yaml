@@ -1,0 +1,161 @@
+# Pi Roam — Nginx Proxy Manager variant (Pi Roam 1.11.0).
+#
+# Use THIS file instead of compose.yaml when this machine already runs
+# Nginx Proxy Manager (NPM) with its own SSL. Nothing here asks for ports
+# 80/443 — NPM keeps those, terminates HTTPS, and forwards to Pi Roam.
+#
+# Why the extra forwarder: Pi Roam 1.11.0 listens on 127.0.0.1 only, so NPM
+# (a separate container) cannot dial it directly. The forwarder service
+# shares Pi Roam's network namespace (its loopback) and listens on port
+# 8797 of the container network, passing raw TCP through to Pi Roam without
+# touching the headers. That one listener serves both doors:
+#   - NPM:  Proxy Host forwards your domain to pi-roam:8797. Pi Roam sees
+#           the original Host header and — once you have added the domain
+#           in Settings → Public address — admits it as the https origin.
+#   - Ladder: the host-loopback publish below lands on the same listener,
+#           for the first sign-in before the domain is added (see README).
+# Raw TCP adds no X-Forwarded-* headers, which is exactly what the ladder
+# needs to count as a local request, and what NPM forwards on the domain
+# path (admitted by listed domain instead). Note the limit of that logic:
+# headers only distinguish callers who arrive THROUGH NPM or through the
+# host-loopback publish. Anyone who can dial pi-roam:8797 directly on the
+# joined network controls their own headers and can forge the ladder's
+# loopback Host — which is why the joined network should be dedicated
+# (above) and trusted.
+#
+# External network: Pi Roam joins a Docker network that NPM is also on, so
+# NPM can resolve the name pi-roam. The network must already exist.
+# RECOMMENDED: a dedicated network holding only NPM and Pi Roam (created
+# once, see README) — NOT NPM's shared network with every other proxied
+# app behind it. Why: the forwarder answers on this network, and any
+# container that can dial pi-roam:8797 can forge a loopback Host header
+# and get Pi Roam's local admission (bypassing NPM's TLS and the
+# allowed-hosts list; sign-in/link tokens are still required). On a
+# dedicated network the only other member is NPM itself. If NPM's network
+# has a different name, set NPM_NETWORK in .env.
+#
+# Same project and volume name as the Caddy variant on purpose: stop one
+# variant before starting the other and your Pi Roam data carries over.
+# Never run both at once. This variant needs no PI_ROAM_DOMAIN: the domain
+# lives in NPM's UI and, later, in Pi Roam's Settings → Public address.
+name: pi-roam
+
+services:
+  pi-roam:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # Exact release, overridable in .env for upgrades/rollbacks.
+        PI_ROAM_VERSION: ${PI_ROAM_VERSION:-1.11.0}
+    image: pi-roam:${PI_ROAM_VERSION:-1.11.0}
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-UTC}
+      # Pi Roam's listen port inside the container. The forwarder dials the
+      # same number; change it only if 8799 is taken on the host, and change
+      # it in .env alone — everything derives from it.
+      PI_ROAM_PORT: ${PI_ROAM_PORT:-8799}
+    ports:
+      # Local ladder: first sign-in / emergency local access. Bound to the
+      # host's loopback only — never reachable from the network. The host
+      # port deliberately matches Pi Roam's internal port (Pi Roam checks
+      # the browser's Host/Origin port); inside the container the forwarder
+      # itself listens on 8797, which must differ from Pi Roam's port.
+      - "127.0.0.1:${PI_ROAM_PORT:-8799}:8797/tcp"
+    volumes:
+      # All Pi Roam data, vault keys included (see Dockerfile). Named volume:
+      # created with the right ownership on first start, no host folders needed.
+      - pi_roam_data:/data
+    tmpfs:
+      # Writable scratch for session tools; the root filesystem stays read-only.
+      # Bounded so a runaway session cannot fill memory with one huge temp file.
+      - /tmp:size=1g
+    read_only: true
+    user: "1000:1000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    healthcheck:
+      # Inside the container this is a loopback request, which Pi Roam admits.
+      # Any HTTP answer means the server is listening; 503 means still starting.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:${PI_ROAM_PORT:-8799}/').then(r=>process.exit(r.status<503?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      # First start builds the built-in plugins; give it room before judging.
+      start_period: 240s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - npm
+
+  forwarder:
+    # Pinned by version and digest (update both together). socat is only a
+    # raw TCP pipe here: fork lets it carry many connections at once, and
+    # it needs no Linux capabilities (8797 is an unprivileged port), no
+    # writable filesystem, and no user data.
+    image: alpine/socat:1.8.1.3@sha256:9377a8c05fe81402d2f68885eb417d485c02c1456b9ca6b8b60ce09064252908
+    restart: unless-stopped
+    # Shares Pi Roam's network namespace: reachable by NPM as pi-roam:8797
+    # on the joined network, and it dials Pi Roam over loopback.
+    # WARNING: never restart pi-roam alone — the forwarder lives in Pi Roam's
+    # network namespace, so a pi-roam-only restart strands it in the old
+    # namespace (both look "running", site + ladder dead, and a plain
+    # up -d will not recreate it). Always restart BOTH together:
+    # docker compose -f compose.npm.yaml restart
+    # (Networks/ports keys on this service would be ignored in this mode.)
+    network_mode: service:pi-roam
+    entrypoint: ["socat"]
+    command:
+      - "TCP-LISTEN:8797,reuseaddr,fork"
+      - "TCP:127.0.0.1:${PI_ROAM_PORT:-8799}"
+    user: "65534:65534"
+    # Small caps: socat forks per connection, so bound what a pile-up of
+    # connections on the joined network can consume.
+    mem_limit: 128m
+    cpus: "0.50"
+    tmpfs:
+      - /tmp:size=64m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Started (not healthy-gated): the forwarder is useful the moment Pi
+    # Roam's socket exists, and answers connection-refused until then.
+    # A healthy gate would strand it if Pi Roam's first start outran the
+    # health window.
+    depends_on:
+      pi-roam:
+        condition: service_started
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+# Explicit name so backups and Docker UIs show a stable name regardless of
+# the checkout folder's project prefix. Same volume as the Caddy variant.
+volumes:
+  pi_roam_data:
+    name: pi_roam_data
+
+networks:
+  npm:
+    # A network NPM is on, which must already exist. Pi Roam joins it so
+    # NPM can forward to pi-roam:8797. Prefer a DEDICATED network holding
+    # only NPM + Pi Roam (see README): anyone who can dial the forwarder
+    # on this network can forge loopback local admission (sign-in/link
+    # tokens still required). Set NPM_NETWORK in .env to its name.
+    external: true
+    name: ${NPM_NETWORK:-nginx-proxy-manager_default}
