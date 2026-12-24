@@ -1,6 +1,7 @@
 // Arch F5-1 (docs/agents/PLAN.md) — pre-harness bootstrap extraction. Everything here must be fully
-// constructed before server.ts calls openHarness: harness.resume() fires DURING openHarness, and
-// the delegate onChildCreated wiring can run then too, so the closures passed to openHarness
+// constructed before server.ts calls openHarness: harness resume fires in server.ts after
+// applyChat(root) (RULES-RESTART step 3), and the delegate onChildCreated wiring can run then
+// too, so the closures passed to openHarness
 // (folderOf/scopeOf/browserOf/registerChildFolder in server.ts) read these objects while
 // openHarness is still on the stack (BUG-19). This module must never import src/server.ts.
 import { readAccessToken } from "./http/auth.js";

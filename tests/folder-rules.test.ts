@@ -16,6 +16,8 @@ import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import type { Conversation } from "@earendil-works/pi-durable";
 import { applySettings, modelInfo } from "../src/agent/harness.ts";
 import { defaultSettings } from "../src/chats/settings.ts";
+import { composeInstructions } from "../src/chats/chat-instructions.ts";
+import { SPOKEN_RULE } from "../src/voice/spoken-rule.ts";
 import { KEEP_GOING_PROMPT } from "../src/agent/keep-going.ts";
 import { SPOKEN_RULE } from "../src/voice/spoken-rule.ts";
 import { freePort } from "./helpers/free-port.ts";
@@ -216,6 +218,32 @@ test("server: applyChat ensures folder rules before applying and passes keepInst
 	assert.match(slice, /!isChild/, "ensure is skipped for subagents");
 	assert.match(slice, /keepInstructions/, "keepInstructions passed through on ensure failure");
 });
+
+test("step 3: resume runs in server.ts after applyChat(root), not inside openHarness", () => {
+	const harnessSrc = readFileSync(new URL("../src/agent/harness.ts", import.meta.url), "utf8");
+	assert.ok(!harnessSrc.includes("harness.resume()"), "openHarness must not resume tasks before the real root setup");
+	const server = readFileSync(new URL("../src/server.ts", import.meta.url), "utf8");
+	const applied = server.indexOf("await applyChat(root, root.id);");
+	const resumed = server.indexOf("harness.resume()", applied);
+	assert.ok(applied > 0 && resumed > applied, "server resumes after applyChat(root)");
+	assert.ok(resumed - applied < 600, "resume immediately follows applyChat(root)");
+});
+
+test("step 3 hazard: bare no-options applySettings sends only the generic instructions", async () => {
+	const faux = fauxProvider();
+	const models = createModels();
+	models.setProvider(faux.provider);
+	models.setProvider(anthropicProvider());
+	const info = modelInfo(models, "claude-haiku-5-5");
+	assert.ok(info, "claude-haiku-5-5 in catalogue");
+	const s = defaultSettings(info, info.id);
+	const captured: Record<string, unknown>[] = [];
+	const conversation = { id: 9, configure: async (cfg: Record<string, unknown>) => { captured.push(cfg); } } as unknown as Conversation;
+	await applySettings(conversation, models, s, {});
+	assert.equal(captured.length, 1);
+	assert.equal(captured[0].instructions, composeInstructions(undefined, undefined) + "\n\n" + SPOKEN_RULE, "no-options apply carries no folder rules, chat text or location");
+});
+
 
 // ---- WebSocket path ----
 const PORT = await freePort();

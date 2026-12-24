@@ -234,7 +234,9 @@ export async function openHarness(options: OpenHarnessOptions) {
 		agent: { model: { provider: providerOf(settings), modelId: settings.modelId } },
 	});
 	await applySettings(root, models, settings);
-	harness.resume(); // continue any run the last process left unfinished
+	// RULES-RESTART step 3: do not resume here. server.ts resumes only after
+	// applyChat(root) has applied the real folder/chat setup, so a resumed root run
+	// cannot send its first request under the bare no-options apply above.
 	// The codemode funnel: the ToolRegistration objects a codemode-on chat is offered (modelTools array),
 	// resolved from the registry snapshot by tool name — codemode itself plus the parked tools that must
 	// stay directly reachable (ask_user, github_push, delegate/delegate_wait/delegate_cancel). No other tool
@@ -275,7 +277,7 @@ export async function applySettings(
 	conversation: Conversation,
 	models: ReturnType<typeof createModels>,
 	s: ChatSettings,
-	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; delegates?: boolean; child?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number>; browser?: boolean; rea?: boolean; android?: boolean; codemodeFunnel?: ToolRegistration[]; billionContextFunnel?: ToolRegistration[] } = {},
+	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; delegates?: boolean; child?: boolean; keepInstructions?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number>; browser?: boolean; rea?: boolean; android?: boolean; codemodeFunnel?: ToolRegistration[]; billionContextFunnel?: ToolRegistration[] } = {},
 ) {
 	const off = options.disabledMcp ?? [];
 	// Codemode is the only offering mode (owner 2026-12-23): every chat with a funnel is narrowed to
@@ -327,7 +329,9 @@ export async function applySettings(
 		model: { provider, modelId: s.modelId },
 		thinkingLevel: model ? clampThinkingLevel(model, level) : level,
 		// Keep-going chats also get the DONE rule (see src/agent/keep-going.ts).
-		instructions: composeInstructions(options.instructions, options.location) + (options.rea ? `\n\n${REA_INSTRUCTIONS}` : "") + (options.android ? `\n\n${ANDROID_INSTRUCTIONS}` : "") + (options.keepGoing ? `\n\n${KEEP_GOING_PROMPT}` : "") + "\n\n" + SPOKEN_RULE,
+		// RULES-RESTART: keepInstructions (folder ensure failed in applyChat) leaves the stored
+		// instructions untouched; every other field still applies.
+		...(options.keepInstructions ? {} : { instructions: composeInstructions(options.instructions, options.location) + (options.rea ? `\n\n${REA_INSTRUCTIONS}` : "") + (options.android ? `\n\n${ANDROID_INSTRUCTIONS}` : "") + (options.keepGoing ? `\n\n${KEEP_GOING_PROMPT}` : "") + "\n\n" + SPOKEN_RULE }),
 		// billion-context replaces compaction with folding (BC6); a chat with the switch off keeps compaction on.
 		compaction: { ...compactionFor(s, info), enabled: options.billionContext === false },
 		maxTurns: s.maxTurns,

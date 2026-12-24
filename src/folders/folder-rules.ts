@@ -36,6 +36,9 @@ export function saveLegacyRules(dataDir: string, map: LegacyRules): void {
 
 export class FolderRules {
 	private readonly rules = new Map<string, string>();
+	// Folders read or set since start (RULES-RESTART): ensure() reads each folder at most once
+	// per start. A folder whose read failed is not marked, so the next ensure retries.
+	private readonly known = new Set<string>();
 
 	constructor(
 		private readonly deps: FolderRulesDeps,
@@ -50,6 +53,7 @@ export class FolderRules {
 
 	// Sets the text the folder's rules are taken from (after the person saved AGENTS.md). Empty clears them.
 	set(folder: string, text: string): void {
+		this.known.add(folder);
 		if (text.trim() !== "") this.rules.set(folder, text);
 		else this.rules.delete(folder);
 	}
@@ -69,6 +73,7 @@ export class FolderRules {
 	// Moves the cached rules and any legacy text to a folder's new name (folder rename). The text itself
 	// travels with the folder's files on the runner; this only re-keys the in-memory copies.
 	renameFolder(folder: string, newFolder: string): void {
+		if (this.known.delete(folder)) this.known.add(newFolder);
 		const cached = this.rules.get(folder);
 		if (cached !== undefined) {
 			this.rules.delete(folder);
@@ -79,6 +84,16 @@ export class FolderRules {
 			delete this.legacy[folder];
 			this.saveLegacy(this.legacy);
 		}
+	}
+
+	// Reads AGENTS.md once per start when the folder is not yet known (neither read nor set).
+	// True when the folder's rules are known afterwards (including a missing file); false when
+	// the read failed, in which case the folder stays unknown and a later ensure retries. A
+	// failed read keeps any previously cached rules (refresh semantics).
+	async ensure(folder: string): Promise<boolean> {
+		if (this.known.has(folder)) return true;
+		const result = await this.refresh(folder);
+		return result.error === undefined;
 	}
 
 	// Reads AGENTS.md again. A missing file with legacy text moves that text into AGENTS.md (one time). A runner
