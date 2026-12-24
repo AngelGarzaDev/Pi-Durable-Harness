@@ -95,7 +95,7 @@ test("convoBtn.onclick order: recording-exit first, then appState.convoStarting 
 	assert.match(barge, /appState.convoGen\+\+;/, "barge-in bumps appState.convoGen to invalidate the playback continuation");
 	assert.match(barge, /stopSpeech\(\);/, "barge-in stops the appState.current speech");
 	assert.match(barge, /await\s+startListening\(\);/, "barge-in listens again");
-	assert.match(handler, /if\s*\(appState.convoOn\)\s*\{\s*exitConversation\(\);\s*return;\s*\}(?:\s|\/\/[^\n]*)+if\s*\(document\.body\.classList\.contains\("busy"\)\)\s*\{\s*setVoiceMsg\("The assistant is still working[^"]*"\);\s*return;\s*\}\s*unlockAudio\(\);\s*const started\s*=\s*await\s+startListening\(\);/, "the entry branch exits when already on, refuses while the model is busy, otherwise unlocks audio before startListening()");
+	assert.match(handler, /if\s*\(appState.convoOn\)\s*\{\s*exitConversation\(\);\s*return;\s*\}(?:\s|\/\/[^\n]*)+if\s*\(document\.body\.classList\.contains\("busy"\)\)\s*\{\s*setVoiceMsg\("The assistant is still working[^"]*"\);\s*return;\s*\}\s*unlockAudio\(\)\;\s*let started\s*=\s*false;\s*try\s*\{\s*started\s*=\s*await\s+startListening\(\)\;\s*\}\s*catch\s*\{\s*started\s*=\s*false;\s*\}/, "the entry branch exits when already on, refuses while the model is busy, otherwise unlocks audio before startListening()");
 });
 
 // FLIP (conversation dead-end fix, Card 1): playback/TTS no longer refuse listening. startListening
@@ -202,6 +202,9 @@ test("settle/advance/exit wiring: onended advances, failures and the watchdog ex
 	assert.ok(open.includes("exitConversation();"), "opening a chat exits Conversation");
 	const exit = fnBody("exitConversation");
 	assert.match(exit, /if\s*\(wasOn\)\s*retirePendingSpeech\(\);/, "exitConversation retires a pending speak through the retirePendingSpeech helper");
+	assert.match(exit, /onConversationExit\?\.\(\);/, "exitConversation releases the voice keep-going hold (VOICE-MODE-FIXES)");
+	assert.match(src, /setVoiceKeepGoingHold\(true\)/, "entering Conversation mode sets the voice keep-going hold (VOICE-MODE-FIXES)");
+	assert.match(src, /onConversationExit:\s*\(\)\s*=>\s*setVoiceKeepGoingHold\(false\)/, "createConversation wires exit to clear the voice keep-going hold (VOICE-MODE-FIXES)");
 	assert.match(exit, /appState.deferredAutoText\s*=\s*null;/, "exitConversation clears any stashed deferred auto-read");
 	const retire = fnBody("retirePendingSpeech");
 	assert.match(retire, /if\s*\(!appState.ttsPending && !\(appState.ttsLate && appState.pendingText\)\) return;/, "retirePendingSpeech is a safe no-op when nothing is outstanding (neither pending nor late-with-text)");

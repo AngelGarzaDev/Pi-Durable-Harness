@@ -118,6 +118,7 @@ const opened = await openHarness({
 		// replaces this with the scanned record when the closure fires during harness resume.
 		conversationIndex.add({ id: Number(childId), parentId: null, taskOwned: true });
 		},
+		contextLimitOf: (id) => pre.contextLimitResolver.fn?.(id),
 		harnessSettings: pre.harnessSettings,
 	});
 // Arch F5-2 (src/bootstrap.ts): the post-harness stores/loads run only after openHarness has
@@ -125,7 +126,7 @@ const opened = await openHarness({
 // assembled here, before applyChat(root) below; the startup prune + conversationIndex fill stays
 // server-side after applyChat further down (fail-open, order preserved).
 const post = await bootstrapPostHarness(pre, opened);
-const { harness, root, models, delegateCounts, contextLimits, liveConversations, credentials, secretStore, customProviders, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel, billionContextFunnel } = opened;
+const { harness, root, models, delegateCounts, contextLimits, enforcement, liveConversations, credentials, secretStore, customProviders, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel, billionContextFunnel } = opened;
 const runnerClient = new RunnerClient({ baseUrl: runnerUrl, token: runnerToken });
 // The folder rules (AGENTS.md) as last read. Refreshed before each request in the folder.
 const folderRules = new FolderRules(
@@ -154,6 +155,7 @@ const ctx: AppContext = {
 	secretKeys: opened.secretKeys,
 	delegateCounts: opened.delegateCounts,
 	contextLimits: opened.contextLimits,
+	enforcement: opened.enforcement,
 	liveConversations: opened.liveConversations,
 	codemodeSandbox: opened.codemodeSandbox,
 	codemodeFunnel: opened.codemodeFunnel,
@@ -187,6 +189,15 @@ const ctx: AppContext = {
 	// shared-chat-watch registry is constructed below (nothing reads ctx.runtime before
 	// then — WorkingTracker/registry ctors fire no callbacks; see the assignment site).
 	runtime: undefined as unknown as AppRuntime,
+};
+// BC-LIMIT: the live context-limit resolver, assigned here (after ctx exists, before applyChat(root) and harness.resume() below). Delegate children keep no limit: they are excluded by the same predicate applyChat uses (a taskOwned index record, a subagentParents entry, or a delegate budget record), and the map fallback never holds an entry for them. A settings-resolution failure answers undefined rather than breaking a request.
+pre.contextLimitResolver.fn = (id) => {
+	try {
+		if (conversationIndex.get(id)?.taskOwned === true || subagentParents[String(id)] !== undefined || delegates.budgetFor(String(id))?.parentId !== undefined) return undefined;
+		return settingsFor(id).contextLimit;
+	} catch {
+		return undefined;
+	}
 };
 // In-place-mutated maps/objects (never reassigned) may alias the ctx fields, so existing read
 // sites keep reading the same live objects. The reassigned fields (settings, schedules,
@@ -304,7 +315,7 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 	// still has its delegate budget record, which carries the parent id — prefer it over own id so
 	// switch defaults (on) cannot silently re-enable folding/delegates/tools the spawn removed.
 	const parentInfo = subagentParents[String(id)];
-	const isChild = conversationIndex.get(Number(id))?.taskOwned === true || parentInfo !== undefined;
+	const isChild = conversationIndex.get(Number(id))?.taskOwned === true || parentInfo !== undefined || delegates.budgetFor(String(id))?.parentId !== undefined;
 	const switchId = parentInfo?.parentId ?? delegates.budgetFor(String(id))?.parentId ?? id;
 	const voiceNoTools = isVoiceChat(switchId) && !voiceToolsOn(folder);
 	// REA is opt-in per folder via enabledMcp (like the browser tool): a legacy folder with only disabledMcp
@@ -1407,7 +1418,7 @@ function statsForConversation(conv: Conversation) {
 	return (view: { docs?: Record<string, unknown>; entries?: readonly StatsEntry[] }) => {
 		const eff = settingsFor(conv.id);
 		const info = modelInfo(models, eff.modelId, eff.provider);
-		return chatStats(view.docs, view.entries, eff.contextLimit, info?.contextWindow ?? 0);
+		return chatStats(view.docs, view.entries, eff.contextLimit, info?.contextWindow ?? 0, enforcement.stateFor(Number(conv.id)));
 	};
 }
 // A queued input stranded in pi.inbox with no live run (its run failed or turn-limited after
@@ -1642,6 +1653,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		leaveChat(previousJoined, socket);
 		joined = String(conv.id);
 		watchConversations.set(joined, conv);
+		liveConversations.set(Number(conv.id), conv);
 		let members = chatSockets.get(joined);
 		if (members === undefined) chatSockets.set(joined, (members = new Set()));
 		members.add(socket);
@@ -1814,6 +1826,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 	socket.on("close", async () => {
 		clearInterval(heartbeat);
 		leaveChat(joined, socket);
+		keepGoing.clearVoiceHoldForOwner(socket);
 		try {
 			if (joined !== undefined) await sharedChatWatches.release(joined, socket);
 		} catch (error) {

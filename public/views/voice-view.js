@@ -76,11 +76,21 @@ export function speechEmotionTag(current) {
 	return canonicalEmotionTag(current ? current.ttsEmotion : "");
 }
 
-// Text to read aloud. Code blocks are replaced by a short note; markdown marks are dropped, as are any
+// Text to read aloud. Code blocks are dropped entirely (including unclosed ones); link text is kept but
+// destinations, bare URLs and HTML tags are dropped — that markup is what sounds like code when spoken;
+// markdown marks are dropped, as are any
 // allowlisted [emotion] tags in the reply itself (they are for the speech server, never to be spoken).
 export function cleanForSpeech(text) {
 	return stripEmotionTags(String(text ?? ""))
-		.replace(/```[\s\S]*?```/g, " code omitted ")
+		.replace(/```[\s\S]*?(?:```|$)/g, " ")
+		.replace(/^\s*\[[^\]]+\]:.*$/gm, " ")
+		.replace(/!\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1")
+		.replace(/\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1")
+		.replace(/\[([^\]]+)\]\[[^\]]*\]/g, "$1")
+		.replace(/<((?:https?:\/\/|www\.)[^>\s]+)>/g, " ")
+		.replace(/https?:\/\/\S+/g, " ")
+		.replace(/www\.\S+/g, " ")
+		.replace(/<\/?[a-zA-Z][^>]*>/g, " ")
 		.replace(/[*_`#>|]/g, "")
 		.replace(/\s+/g, " ")
 		.trim();

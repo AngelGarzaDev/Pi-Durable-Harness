@@ -29,7 +29,7 @@ import { KeepGoingSettings, keepGoingExtension } from "./keep-going-hook.js";
 import { providerRequestLogExtension } from "../extensions/provider-request-log/extension.js";
 import { KEEP_GOING_PROMPT } from "./keep-going.js";
 import { BillionContextSettings } from "../extensions/billion-context/settings.js";
-import { billionContextExtension, billionContextOffStub } from "../extensions/billion-context/extension.js";
+import { billionContextExtension, billionContextOffStub, makeEnforcementRegistry } from "../extensions/billion-context/extension.js";
 import { ACP_RULE_TOOL_NAME, ACP_STATUS_TOOL_NAME, COMPRESS_TOOL_NAME, DECOMPRESS_TOOL_NAME } from "../extensions/billion-context/tools.js";
 import { RETRIEVE_TOOL_NAME, SEARCH_TOOL_NAME } from "../extensions/billion-context/search.js";
 import { DelegateSettings } from "../extensions/delegate/settings.js";
@@ -86,7 +86,16 @@ export interface OpenHarnessOptions {
 	scopeOf?: (conversationId: string) => ConfineScope | undefined;
 	browserOf?: (conversationId: string) => boolean;
 	registerChildFolder?: (childId: string, parentId: string, agent: string) => void;
+	contextLimitOf?: (conversationId: number) => number | undefined;
 	harnessSettings?: HarnessSettings;
+}
+
+/** BC-LIMIT: the extension limit lookup. The live resolver (settingsFor in server.ts) wins so a reopened or resumed chat has a limit even though applySettings never wrote the map for it; the map applySettings feeds is the fallback. Delegate children resolve to undefined and keep their no-limit behavior. */
+export function contextLimitGetter(
+	resolver: ((conversationId: number) => number | undefined) | undefined,
+	map: Map<number, number>,
+): (conversationId: number) => number | undefined {
+	return (id) => resolver?.(id) ?? map.get(id);
 }
 
 // Opens the Harness over a SQLite file in the data dir. The four coding tools run in the runner container, never here.
@@ -155,10 +164,13 @@ export async function openHarness(options: OpenHarnessOptions) {
 	const billionContext = harnessSettings?.billionContext ?? new BillionContextSettings(config.dataDir);
 	// Each chat's context limit, set by applySettings; the automatic nudge reads it (src/billion-context/nudge.ts).
 	const contextLimits = new Map<number, number>();
+	// TOOL-LOSS Cards 2-3: shared enforcement registry (locked state for the notice/unlock).
+	const enforcement = makeEnforcementRegistry();
 	const liveConversations = new Map<number, Conversation>();
 	registry.install(
 		billionContextExtension({
-			contextLimit: (id) => contextLimits.get(id),
+			contextLimit: contextLimitGetter(options.contextLimitOf, contextLimits),
+			enforcement,
 			protection: (id) => billionContext.configFor(id),
 			onEnforceFallback: async (id, context) => {
 				const conv = liveConversations.get(id);
@@ -284,7 +296,7 @@ export async function openHarness(options: OpenHarnessOptions) {
 	const billionContextFunnel: ToolRegistration[] = registry.snapshot().tools().filter(({ tool }) => BILLION_CONTEXT_FUNNEL_NAMES.includes(tool.name)).map(({ tool }) => tool);
 	// secretKeys reports raw Docker secret-file presence (the env fallback after a stored key is cleared);
 	// an imported file key itself reads as a stored/"browser" key through credentials (providerStatus).
-	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts: delegateBundle.counts, contextLimits, liveConversations, credentials, secretStore, searchSettings, customProviders, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, githubPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel, billionContextFunnel };
+	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts: delegateBundle.counts, contextLimits, enforcement, liveConversations, credentials, secretStore, searchSettings, customProviders, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, githubPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel, billionContextFunnel };
 }
 
 // Chat models the browser can pick, from the pi-ai catalog. With a provider, only that provider is searched;

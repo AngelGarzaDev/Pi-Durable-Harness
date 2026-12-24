@@ -12,7 +12,7 @@ import { handleAbort, handleDelete, handleEarlier, handleFork, handleList, handl
 import { handleApiKeyCreate, handleApiKeyRevoke, handleApiKeysGet, handleChatOrder, handleFolderDelete, handleFolderMove, handleFolderOrder, handleFolderPin, handleFolderRename, handleWorkspaceAgentsGet, handleWorkspaceAgentsSave, handleWorkspaceConfig, handleWorkspaceGet } from "./handlers-folders.js";
 import { handleAnswer, handleDelegateCancel, handlePushAllowSet, handlePushDecide } from "./handlers-interactions.js";
 import { handleScheduleAdd, handleScheduleDelete, handleScheduleRun, handleScheduleToggle, handleSchedules } from "./handlers-schedules.js";
-import { handleBillionContext, handleChatInstructions, handleChatModel, handleDelegates, handleGitRemote, handleKeepGoing, handleReview, handleSettings, handleThinking } from "./handlers-settings.js";
+import { handleBillionContext, handleChatInstructions, handleChatModel, handleDelegates, handleEnforcementUnlock, handleGitRemote, handleKeepGoing, handleReview, handleSettings, handleThinking } from "./handlers-settings.js";
 import { handleAudioUrl, handleAuthClear, handleAuthSet, handleAuthStatus, handleBuildStatus, handleProvidersRemove, handleProvidersSet, handleProvidersTest, handleSearchKey, handleSearchKeyClear, handleSearchSet, handleVoiceStatus } from "./handlers-system.js";
 import { handleMcpAdd, handleMcpList, handleMcpReconnect, handleMcpRemove, handleMcpTest, handleMcpUpdate, handlePortalHostAdd, handlePortalHostRemove, handlePortalKeygen, handlePortalScan, handlePortalStatus, handlePortalTest, handleGithubPair, handleGithubTest, handleGithubUnpair, handleSecretGrant, handleSecretsList, handleSecretsReauth, handleSecretsRemove, handleSecretsSet } from "./handlers-secrets.js";
 import type { AppContext } from "../app-context.js";
@@ -48,6 +48,7 @@ export const routes: Partial<{ [K in ClientMessage["type"]]: WsHandler<K> }> = {
 	"settings.chat-model": handleChatModel,
 	"settings.thinking": handleThinking,
 	"settings.keep-going": handleKeepGoing,
+	"enforcement.unlock": handleEnforcementUnlock,
 	"workspace.agents-get": handleWorkspaceAgentsGet,
 	"workspace.agents-save": handleWorkspaceAgentsSave,
 	"api-key.list": handleApiKeysGet,

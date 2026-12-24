@@ -56,6 +56,21 @@ export function contextLevel(s) {
 }
 
 /**
+ * Locked-chat notice for a stats payload, or null when the chat is not enforcement-locked
+ * (TOOL-LOSS Card 4). The server sets `enforcement` on the stats payload while the fold-only
+ * lock is active; app.js renders this text with an Unlock button. Pure: no DOM here.
+ */
+export function enforcementNotice(s) {
+	if (!s || typeof s !== "object" || !s.enforcement?.locked) return null;
+	return {
+		text: s.enforcement.stopped
+			? "Context enforcement stopped: tools limited to folding tools."
+			: "Context enforcement: tools limited to folding tools until compaction/folding frees space.",
+		stopped: s.enforcement.stopped === true,
+	};
+}
+
+/**
  * Footer text + tooltip for a stats payload ({input, output, cacheRead, cacheWrite, costUsd,
  * contextTokens, contextLimit, contextWindow, nudgeGentle, nudgeEmergency, outputTps,
  * lastOutputTokens, lastDurationMs}), or null when there is nothing to show. ctx % is against the

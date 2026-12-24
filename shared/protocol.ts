@@ -71,7 +71,9 @@ export type ClientMessage =
 	// Rename one workspace folder: the directory moves on the runner and every saved setting follows. Reversible, so no re-auth.
 	| { type: "folder.rename"; folder: string; newFolder: string } & RequestMeta
 	| { type: "settings.review"; on?: boolean; reviewerModel?: string; reviewerProvider?: string } & RequestMeta
-	| { type: "settings.keep-going"; on?: boolean; maxContinues?: number | null } & RequestMeta
+	| { type: "settings.keep-going"; on?: boolean; maxContinues?: number | null; voiceHold?: boolean; conversationId?: number } & RequestMeta
+	// Owner unlock of a context-enforcement lock (TOOL-LOSS Card 3): clears the lock for the active (or named) chat and suppresses re-trigger until the ratio falls below the trigger.
+	| { type: "enforcement.unlock"; chatId?: number } & RequestMeta
 	| { type: "settings.billion-context"; on?: boolean; protectedTools?: string[]; protectedLatestTools?: string[]; compressKeepRecent?: number; turnAligned?: boolean } & RequestMeta
 	| { type: "settings.delegates"; on?: boolean } & RequestMeta
 	// Per-chat model override: provider + modelId, or empty/missing modelId to inherit the default (workspace, then global).
@@ -185,7 +187,7 @@ export type ServerMessage =
 	| { type: "view-earlier"; conversationId: number; entries: unknown[]; hasMore: boolean }
 	| { type: "view-patch"; conversationId: number; seq: number; baseSeq: number; entries: unknown[]; droppedIds: string[]; notice: string | undefined; working: string | null; workingDetail: { callId: string; name: string; status: string; text: string; truncated: boolean } | null; review?: { on: boolean; reviewerModel?: string; reviewerProvider?: string }; keepGoing?: { on: boolean; maxContinues?: number }; billionContext?: BillionContextViewConfig; delegates?: boolean; internet?: { on: boolean; inherited: boolean }; thinking?: { level: string | null; global: string }; model?: { provider: string; modelId: string; default: { provider: string; modelId: string } }; questions: unknown; queued: unknown; pushes: unknown; subagents: unknown; delegateCounts: { running: number; max: number }; stats: unknown; liveDelta: LiveDelta }
 	| { type: "error"; message: string }
-	| { type: "result"; ok: boolean; error?: string; kind?: "answer" | "push" | "delegate-cancel" | "api-key"; taskId?: number; key?: string; conversationId?: number; reauth?: true; restoreText?: string; requestId?: string }
+	| { type: "result"; ok: boolean; error?: string; kind?: "answer" | "push" | "delegate-cancel" | "api-key"; taskId?: number; key?: string; conversationId?: number; reauth?: true; restoreText?: string; unlocked?: boolean; requestId?: string }
 	| { type: "open"; conversationId: number; title: string; instructions: string; modelInstructions: string; folder: string; folderNotice: string | null; pushAllow: boolean; subagent: { role: string; parentId: string } | null }
 	| { type: "settings"; settings: unknown; models: unknown; contextWindow: number; gitRemoteUrl: string; githubRepos: { repo: string; secret: string }[]; ttsUrl: string; sttUrl: string; ttsEmotion: string; ttsModel?: string; hasTtsVoiceSample?: boolean; ttsVoiceSample?: { fileName: string; ext: string; bytes: number; uploadedAt: string; enrolled: boolean } | null; search: { provider: string; baseUrl: string | null; providers: { id: string; label: string; hasKey: boolean; needsKey: boolean; customUrl: boolean }[] }; version: string; gitSha: string; customProviders?: { id: string; name?: string; baseUrl: string; models: string[]; contextWindow?: number; maxTokens?: number; hasKey: boolean }[] }
 	| { type: "chats"; chats: unknown; granted: string[]; pinned: string[]; chatOrder: Record<string, number[]>; mainId: number; attention: unknown }

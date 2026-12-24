@@ -680,6 +680,8 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
    The thresholds themselves come from the server payload (nudge.ts GENTLE_AT/EMERGENCY_AT), only the colours live here. */
 #chatstats .ctxpct-gentle { color: var(--call-fg); font-weight: 600; }
 #chatstats .ctxpct-emergency { color: var(--error-fg); font-weight: 600; }
+#enforcement-notice { color: var(--error-fg); font-weight: 600; }
+#enforcement-notice button { margin-left: 0.5em; }
 
 @media (max-width: 760px) {
   /* Phone shell + chats drawer (Phase 7 Card 7B, D2/D3/D5/D6): #chats is a fixed left drawer

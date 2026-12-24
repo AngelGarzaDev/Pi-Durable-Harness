@@ -13,6 +13,7 @@ import { clampMaxContinues } from "../agent/keep-going.js";
 import { checkSettings, isThinkingLevel, providerOf, resolveLanAllowSave, saveGitRemote, saveSettings, type ChatSettings } from "../chats/settings.js";
 import { egressAllowFilePath, restoreEgressAllowFile, snapshotEgressAllowFile, writeEgressAllowFile } from "../lib/egress-allow-file.js";
 import { sendResult } from "./errors.js";
+import { unlockEnforcement } from "../extensions/billion-context/nudge.js";
 import type { AppContext } from "../app-context.js";
 import type { WsHandler } from "./session.js";
 
@@ -65,6 +66,13 @@ export const handleSettings: WsHandler<"settings.set"> = async (ctx, socket, msg
 	ctx.settings = next;
 	await socket.applyToAll(next);
 	socket.send(socket.settingsPayload());
+};
+
+export const handleEnforcementUnlock: WsHandler<"enforcement.unlock"> = async (ctx, socket, msg) => {
+	if (!socket.reauthed()) return socket.send(socket.refusal("unlock context enforcement"));
+	const chatId = Number(msg.chatId ?? socket.active.id);
+	const unlocked = unlockEnforcement(ctx.enforcement, chatId);
+	return sendResult(socket, true, { unlocked });
 };
 
 export const handleGitRemote: WsHandler<"settings.git-remote"> = async (ctx, socket, msg) => {
@@ -169,6 +177,12 @@ export const handleKeepGoing: WsHandler<"settings.keep-going"> = async (ctx, soc
 	const patch: { on?: boolean; maxContinues?: number | null } = {};
 	if (msg.on !== undefined) patch.on = msg.on === true;
 	if (msg.maxContinues !== undefined) patch.maxContinues = msg.maxContinues === null ? null : clampMaxContinues(msg.maxContinues);
+	if (msg.voiceHold !== undefined) {
+		// In-memory per-chat hold, owned by this socket: no subagent refusal (the persisted switch below still refuses).
+		const target = typeof msg.conversationId === "number" && Number.isInteger(msg.conversationId) && msg.conversationId > 0 ? msg.conversationId : socket.active.id;
+		ctx.keepGoing.setVoiceHold(target, msg.voiceHold === true, socket);
+		if (msg.on === undefined && msg.maxContinues === undefined) return sendResult(socket, true, {});
+	}
 	if (isSubagentChat(ctx, socket.active.id)) return sendResult(socket, false, { error: "This chat is a subagent: its keep-going switch is read from the parent chat, so this toggle does not apply. Fork this chat to change it." });
 	const next = ctx.keepGoing.update(socket.active.id, patch);
 	await socket.applyChat(socket.active, socket.active.id);

@@ -116,3 +116,33 @@ test("KeepGoingStopTask.note admits the cap stop entry (kind + label text)", asy
 		},
 	});
 });
+
+test("voice hold suspends keep-going without changing the persisted switch", () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-kg-hold-"));
+	const kg = new KeepGoingSettings(dir);
+	assert.equal(kg.effectiveOn(7), true);
+	kg.setVoiceHold(7, true);
+	assert.equal(kg.effectiveOn(7), false);
+	assert.equal(kg.isOn(7), true);
+	assert.deepEqual(kg.get(7), { on: true, maxContinues: 1 });
+	kg.setVoiceHold(7, false);
+	assert.equal(kg.effectiveOn(7), true);
+	kg.update(9, { on: false });
+	kg.setVoiceHold(9, true);
+	assert.equal(kg.effectiveOn(9), false);
+	kg.setVoiceHold(9, false);
+	assert.equal(kg.effectiveOn(9), false);
+});
+
+test("voice holds are owned: releasing one socket does not clear another's hold", () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-kg-owner-"));
+	const kg = new KeepGoingSettings(dir);
+	const socketA = { id: "a" };
+	const socketB = { id: "b" };
+	kg.setVoiceHold(11, true, socketA);
+	kg.setVoiceHold(11, true, socketB);
+	kg.setVoiceHold(11, false, socketA);
+	assert.equal(kg.effectiveOn(11), false);
+	kg.clearVoiceHoldForOwner(socketB);
+	assert.equal(kg.effectiveOn(11), true);
+});

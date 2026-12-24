@@ -5,7 +5,7 @@
 import { autoReadStep } from "../views/voice-view.js";
 
 export function createConversation(deps) {
-	const { appState, audioMsg, convoBtn, items, CONVO_ADVANCE_DELAY_MS, CONVO_THINKING_GRACE_MS, speakText, stopSpeech, invalidateSpeechSequence, retirePendingSpeech, startListening, onBargeInReset } = deps;
+	const { appState, audioMsg, convoBtn, items, CONVO_ADVANCE_DELAY_MS, CONVO_THINKING_GRACE_MS, speakText, stopSpeech, invalidateSpeechSequence, retirePendingSpeech, startListening, onBargeInReset, onConversationExit } = deps;
  // echo tail: wait this long after playback ends before re-listening
  // thinking-strand recovery grace (re-armed while busy; no absolute thinking timeout)
  // an STT wait (transcribing) — TTS waits use ttsPending below, never this flag
@@ -134,6 +134,7 @@ function exitConversation(msg) {
 	invalidateSpeechSequence(); // an exit (toggle, chat switch, socket close, failure) ends the chunk sequence
 	convoBtn.setAttribute("aria-pressed", "false");
 	if (wasOn) retirePendingSpeech(); // speaking still being prepared is retired as late/cached, never played
+	if (wasOn) { try { onConversationExit?.(); } catch { /* hold release is best-effort */ } }
 	if (wasOn && appState.micStop) {
 		appState.discardNextClip = true;
 		appState.micStop();
