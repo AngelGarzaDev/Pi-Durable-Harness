@@ -13,6 +13,7 @@ import { clampMaxContinues } from "../agent/keep-going.js";
 import { checkSettings, isThinkingLevel, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "../chats/settings.js";
 import { sendResult } from "./errors.js";
 import type { AppContext } from "../app-context.js";
+import type { WsHandler } from "./session.js";
 
 // CHILD-CONTROLS: a task-owned subagent chat keeps its spawn-time model/thinking/instructions
 // and reads per-chat switches from its parent (CHILD-SETTINGS applyChat). Writes under the
@@ -20,7 +21,6 @@ import type { AppContext } from "../app-context.js";
 function isSubagentChat(ctx: AppContext, id: unknown): boolean {
 	return ctx.conversationIndex?.get(Number(id))?.taskOwned === true || ctx.subagentParents?.[String(id)] !== undefined;
 }
-import type { WsHandler } from "./session.js";
 
 export const handleSettings: WsHandler<"settings.set"> = async (ctx, socket, msg) => {
 	// A missing provider keeps the historical anthropic default (only the review handler falls
@@ -114,17 +114,16 @@ export const handleDelegates: WsHandler<"settings.delegates"> = async (ctx, sock
 };
 
 export const handleChatModel: WsHandler<"settings.chat-model"> = async (ctx, socket, msg) => {
-	if (isSubagentChat(ctx, socket.active.id)) return sendResult(socket, false, { error: "This chat is a subagent: it keeps the model it was spawned with, so per-chat model changes do not apply. Fork this chat to change its model." });
 	// Per chat. Empty/missing/non-string modelId clears the override (inherit workspace/global);
 	// an unknown provider/model is refused and nothing is saved. Takes effect on the next request.
-	if (typeof msg.modelId !== "string" || msg.modelId === "") {
-		ctx.chatModels.update(socket.active.id, null);
-	} else {
-		const modelId = msg.modelId;
+	let pending: { provider: string; modelId: string } | null = null;
+	if (typeof msg.modelId === "string" && msg.modelId !== "") {
 		const provider = socket.providerOfMsg(msg.provider) ?? providerOf(ctx.settings);
-		if (provider === "__invalid__" || !modelInfo(ctx.models, modelId, provider)) return sendResult(socket, false, { error: "Unknown model." });
-		ctx.chatModels.update(socket.active.id, { provider, modelId });
+		if (provider === "__invalid__" || !modelInfo(ctx.models, msg.modelId, provider)) return sendResult(socket, false, { error: "Unknown model." });
+		pending = { provider, modelId: msg.modelId };
 	}
+	if (isSubagentChat(ctx, socket.active.id)) return sendResult(socket, false, { error: "This chat is a subagent: it keeps the model it was spawned with, so per-chat model changes do not apply. Fork this chat to change its model." });
+	ctx.chatModels.update(socket.active.id, pending);
 	await socket.applyChat(socket.active, socket.active.id);
 	socket.send({ type: "chatmodel", conversationId: socket.active.id, model: socket.modelPayloadFor(socket.active.id, socket.settingsFor(socket.active.id)) });
 };

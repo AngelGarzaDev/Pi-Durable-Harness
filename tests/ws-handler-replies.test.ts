@@ -781,9 +781,12 @@ test("child-controls chat-model: task-owned chat is refused, nothing stored or a
 	const ctx = {
 		conversationIndex: { get: (n: number) => (n === 9 ? { id: 9, parentId: null, taskOwned: true } : undefined) },
 		subagentParents: {},
+		models: { getModel: (_provider: string, id: string) => ({ id, name: "Model One", contextWindow: 200000 }) },
+		settings: { provider: "anthropic", modelId: "old-model", thinkingLevel: "off", contextLimit: 50000, maxTurns: 10 },
 		chatModels: { update: () => { updateCalls++; } },
 	} as unknown as AppContext;
 	const socket = {
+		providerOfMsg: (v: unknown) => (typeof v === "string" ? v : undefined),
 		active: { id: 9 },
 		applyChat: async () => { applyCalls++; },
 		send: (payload: ServerMessage) => sent.push(payload),
@@ -800,15 +803,39 @@ test("child-controls chat-model: subagentParents-only child is refused too", asy
 	const ctx = {
 		conversationIndex: { get: () => undefined },
 		subagentParents: { "9": { role: "worker", parentId: "7" } },
+		models: { getModel: (_provider: string, id: string) => ({ id, name: "Model One", contextWindow: 200000 }) },
+		settings: { provider: "anthropic", modelId: "old-model", thinkingLevel: "off", contextLimit: 50000, maxTurns: 10 },
 		chatModels: { update: () => { updateCalls++; } },
 	} as unknown as AppContext;
 	const socket = {
+		providerOfMsg: (v: unknown) => (typeof v === "string" ? v : undefined),
 		active: { id: 9 },
 		applyChat: async () => assert.fail("applyChat must not run for a refused subagent model change"),
 		send: (payload: ServerMessage) => sent.push(payload),
 	} as unknown as WsSession;
 	await handleChatModel(ctx, socket, { type: "settings.chat-model", modelId: "claude-haiku-5-5" });
 	assert.deepEqual(sent, [{ type: "result", ok: false, error: "This chat is a subagent: it keeps the model it was spawned with, so per-chat model changes do not apply. Fork this chat to change its model." }]);
+	assert.equal(updateCalls, 0);
+});
+
+test("child-controls chat-model: unknown model on a task-owned chat gets the validation error first", async () => {
+	const sent: ServerMessage[] = [];
+	let updateCalls = 0;
+	const ctx = {
+		conversationIndex: { get: (n: number) => (n === 9 ? { id: 9, parentId: null, taskOwned: true } : undefined) },
+		subagentParents: {},
+		models: { getModel: () => undefined },
+		settings: { provider: "anthropic", modelId: "old-model", thinkingLevel: "off", contextLimit: 50000, maxTurns: 10 },
+		chatModels: { update: () => { updateCalls++; } },
+	} as unknown as AppContext;
+	const socket = {
+		providerOfMsg: (v: unknown) => (typeof v === "string" ? v : undefined),
+		active: { id: 9 },
+		applyChat: async () => assert.fail("applyChat must not run for a refused subagent model change"),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleChatModel(ctx, socket, { type: "settings.chat-model", modelId: "nope-model", provider: "anthropic" });
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "Unknown model." }], "validation runs before the subagent refusal (reviewer LOW)");
 	assert.equal(updateCalls, 0);
 });
 
@@ -901,6 +928,38 @@ test("child-controls billion-context: `on` toggle refused on task-owned, protect
 	assert.equal(patchCalls, 1, "protection-only patch still applies in the child (resolved per conversation id)");
 	assert.equal(applyCalls, 1, "protection frame still applies the chat");
 	assert.deepEqual(sent, [{ type: "billioncontext", conversationId: 9, on: true, config: { on: true, protectedTools: ["bash"] } }], "protection reply unchanged");
+});
+
+test("child-controls billion-context: combined on+protection frame refused atomically; non-boolean on never flips", async () => {
+	const sent: ServerMessage[] = [];
+	let updateCalls = 0;
+	let patchCalls = 0;
+	let applyCalls = 0;
+	const stored: Record<string, unknown> = { on: true };
+	const ctx = {
+		conversationIndex: { get: (n: number) => (n === 9 ? { id: 9, parentId: null, taskOwned: true } : undefined) },
+		subagentParents: {},
+		billionContext: {
+			update: () => { updateCalls++; },
+			updateProtection: (_id: number, patch: Record<string, unknown>) => { patchCalls++; Object.assign(stored, patch); return { ...stored }; },
+			configFor: () => ({ ...stored }),
+		},
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 9 },
+		applyChat: async () => { applyCalls++; },
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleBillionContext(ctx, socket, { type: "settings.billion-context", on: false, protectedTools: ["bash"] });
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "This chat is a subagent: its billion-context switch is read from the parent chat, so this toggle does not apply. Fork this chat to change it." }], "combined frame refused");
+	assert.equal(updateCalls, 0, "switch store untouched");
+	assert.equal(patchCalls, 0, "protection not applied either (atomic refusal)");
+	assert.equal(applyCalls, 0, "applyChat not reached");
+	sent.length = 0;
+	await handleBillionContext(ctx, socket, { type: "settings.billion-context", on: "false", protectedTools: ["bash"] } as never);
+	assert.equal(updateCalls, 0, "non-boolean on never flips the switch");
+	assert.equal(patchCalls, 1, "protection patch still applies");
+	assert.equal(applyCalls, 1, "protection frame still applies the chat");
 });
 
 test("child-controls chat-instructions: task-owned chat is refused, nothing persisted", async () => {

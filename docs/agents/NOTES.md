@@ -341,3 +341,10 @@ agent_c (2026-12-24) — TTS-VOICE-CLONE lead orientation: 3 parallel researcher
 - Claim released: 01e5770c81017790e6bcb7f5accb74ab572ef9cf on origin/agent/shared-claims removed the TTS-VOICE-CLONE line (verified after fetch; DOC-SIZES agent_b kept); temp claims worktree removed. This closeout PR ticks PLAN and updates STATE. Merging deploys nothing; owner redeploys production by hand; prod 8787/8790 untouched. Sidecar first-build honesty (unverified build/smoke, unpinned chatterbox-tts) stands as recorded above.
 
 
+
+## CHILD-CONTROLS reviewer (agent_b, 2026-12-24) - APPROVE-WITH-NOTES, no HIGH/MEDIUM
+Reviewer reproduced ws-handler-replies+ws-router: exit 0, 88/88. Verified: refusal-before-write ordering in all six handlers (no await between check and write); isSubagentChat (handlers-settings.ts:20-22) mirrors server child test at src/server.ts:303; BC gate typeof msg.on===boolean (handlers-settings.ts:98) blocks flips including combined frames, protection applies per-id via configFor (harness.ts:156); scope correct (global handleSettings and handleReview unchanged, review read own-id at request time); sendResult ok:false error shape reaches client toast; 8 tests pin exact payload + zero store calls/applyChat, no test weakened.
+- LOW handlers-settings.ts:117 vs 120-125: handleChatModel refuses before unknown-model validation (siblings validate first); subagent + unknown model gets subagent error not 'Unknown model.' Inconsistency only. FIX: move refusal below validation.
+- LOW handlers-settings.ts:101-104: BC protection-only reply derives on from own-id configFor, so a child with parent BC off and no own on shows folding on (reply + showBillionContext). Pre-existing reply semantics deliberately preserved; switch cannot be flipped. ACCEPTED.
+- LOW test gap tests/ws-handler-replies.test.ts:875: combined {on:false, protectedTools} atomic refusal and non-boolean on unpinned (correct by inspection). FIX: add pin.
+- NIT handlers-settings.ts:15-23: isSubagentChat sits between imports. FIX: move below imports while touching the file.
