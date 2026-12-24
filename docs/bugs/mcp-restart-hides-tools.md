@@ -1,6 +1,6 @@
 # Bug: An MCP restart hides the server tools for one request
 
-- **Status:** fixed 2026-12-24 on branch agent/b-mcp-keep — verified by the MCP-KEEP tests in tests/mcp-restart.test.ts (4 new) and acceptance suites mcp-restart + mcp-http + mcp-ws + portal-mcp 37/37; full gate and PR recorded at closeout
+- **Status:** fixed 2026-12-24 on branch agent/b-mcp-keep — verified by the MCP-KEEP tests in tests/mcp-restart.test.ts (5 new) and acceptance suites mcp-restart + mcp-http + mcp-ws + portal-mcp 37/37; full npm test 2416 = 2358 pass / 22 fail / 36 skipped exact baseline; PR number recorded at closeout
 - **Reported:** 2026-12-24 by agent_b (CACHE card MCP-KEEP checked at main 69ab368e on 2026-12-23, docs/agents/cards/CACHE.md)
 - **Severity:** low — one request per restart loses the MCP tools from its prompt and pays full price; no wrong results, and the next request re-caches.
 - **Area:** src/integrations/mcp.ts (startOne, startBuiltin, stopOne); runner idle-stop behavior in runner/mcp.ts
@@ -30,8 +30,8 @@ Calls made with an old tool during the restart still join the restart through re
 
 - tests/mcp-restart.test.ts MCP-KEEP tests (4 new): builtin tools stay listed with identical names, descriptions and order during and after a gated restart while two concurrent calls succeed through one coalesced restart; a failed builtin restart removes the kept tools and reports status error; the same two pins for an mcp.json stdio server through the startOne path.
 - Acceptance suites: mcp-restart + mcp-http + mcp-ws + portal-mcp = 37/37 pass, exit 0. Existing remove/add/stopAll-during-restart and boot-discard tests pass unchanged.
-- Full npm test vs the 22 known container fails: run before merge, counts recorded in Resolution at closeout.
+- Full npm test: 2416 tests = 2358 pass / 22 fail / 36 skipped — exactly the known container baseline, no new failures. A recovery test (next call after a failed restart recovers and relists the tools) was added per reviewer LOW-2; mcp-restart suite is 20/20.
 
 ## Resolution
 
-- 2026-12-24 — fixed on branch agent/b-mcp-keep. Independent reviewer verdict and full-gate counts are recorded in docs/agents/NOTES.md; this section gains the merged PR number at closeout.
+- 2026-12-24 — fixed on branch agent/b-mcp-keep (merged PR number recorded here at closeout). Independent reviewer verdict APPROVE-WITH-NOTES (recorded first in docs/agents/NOTES.md, 2026-12-24). Lead decisions: LOW-2 recovery test added; LOW-1 (kept-listed HTTP tools error during a reconnect) accepted as card-prescribed — the retry join is stdio-only, which covers all production builtins (runner:true) and mcp.json stdio servers, with no wrong results; LOW-3 waitFor nit accepted as pre-existing. Full gate 2416 = 2358/22/36 exact baseline.

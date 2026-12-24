@@ -473,6 +473,23 @@ test("MCP-KEEP: a failed builtin restart removes the kept tools", async () => {
 	} finally { await h.fake.close(); }
 });
 
+test("MCP-KEEP: the next call after a failed restart recovers and relists the tools", async () => {
+	const h = await setupWeb();
+	try {
+		h.state.running = false;
+		h.state.failStarts = true;
+		const failed = await h.tool.execute({ query: "x" }, {} as any);
+		assert.equal(failed.isError, true);
+		assert.equal(toolSigs(h.registry).find((t) => t.name === "mcp__web__web_search"), undefined, "failed restart leaves no tools listed");
+		h.state.failStarts = false;
+		const recovered = await h.tool.execute({ query: "y" }, {} as any);
+		assert.equal(recovered.isError, false, resultText(recovered));
+		assert.match(resultText(recovered), /ok:web_search/);
+		assert.ok(toolSigs(h.registry).some((t) => t.name === "mcp__web__web_search"), "tools relisted after recovery");
+		assert.equal(h.state.starts, 3, "boot + failed restart + recovery restart");
+	} finally { await h.fake.close(); }
+});
+
 test("MCP-KEEP: mcp.json stdio tools stay listed during a gated restart (startOne path)", async () => {
 	const state = fakeState([{ name: "ping", description: "ping", inputSchema: { type: "object", properties: {} } }]);
 	const fake = await startFakeRunner(state);
