@@ -385,9 +385,12 @@ export function dropUnpairedToolResults(messages: readonly Message[]): Message[]
 // frees >= ENFORCE_FREED_MIN). Fold attempts are counted from FOLD_KIND entries committed after the
 // trigger. At ENFORCE_GRACE_ATTEMPTS the harness fallback (upstream compaction) is requested once;
 // at twice that the chat is in the stopped state (still restricted, notation says so each request).
+// Stall rescue (TOOL-LOSS, docs/bugs/enforcement-strands-chat-without-fold-attempt.md): the fallback
+// also fires after 2*GRACE restricted requests regardless of attempts (stopped at 4*), so a chat
+// that stops folding (0, 1 or 2 attempts — attempts are monotonic) is not stranded restricted forever.
 export type EnforceFallbackDetail = { ratio: number; limit: number; attempts: number; estTokens: number; stopped: boolean };
 export type EnforceOptions = { onEnforceFallback?: (conversationId: number, context: Context, detail: EnforceFallbackDetail) => Promise<boolean> | boolean | void };
-export type EnforceState = { triggerRatio: number; triggerEntryCount: number; fallbackRequested: boolean; stopped: boolean };
+export type EnforceState = { triggerRatio: number; triggerEntryCount: number; fallbackRequested: boolean; stopped: boolean; restrictedRequests?: number };
 export type EnforceEvaluation = { next: EnforceState | undefined; restricted: boolean; triggerFallback: boolean; justTriggered: boolean; cleared: boolean; stoppedNow: boolean };
 export const FOLD_TOOLSET: readonly string[] = [COMPRESS_TOOL_NAME, DECOMPRESS_TOOL_NAME, ACP_STATUS_TOOL_NAME, ACP_RULE_TOOL_NAME, SEARCH_TOOL_NAME, RETRIEVE_TOOL_NAME];
 const FOLD_TOOLSET_SET = new Set<string>(FOLD_TOOLSET);
@@ -466,26 +469,31 @@ export function evaluateEnforcement(prev: EnforceState | undefined, input: { rat
 	if (input.disabled) return { ...base, next: undefined, restricted: false, cleared: prev !== undefined };
 	// Post-fold anchor lag (reviewer): a committed fold's fresh timestamp can leave the first post-fold
 	// estimate unanchored; attempts>0 (a compress call since the trigger) lets an at-target ratio clear.
-	if (prev && input.ratio <= ENFORCE_TARGET_AT && (input.anchored || input.attempts > 0)) return { ...base, next: undefined, restricted: false, cleared: true };
+	// prev.fallbackRequested (TOOL-LOSS): harness compaction was already requested, so an at-target
+	// ratio clears despite anchor lag / zero attempts instead of re-restricting a compacted chat.
+	if (prev && input.ratio <= ENFORCE_TARGET_AT && (input.anchored || input.attempts > 0 || prev.fallbackRequested)) return { ...base, next: undefined, restricted: false, cleared: true };
 	if (!prev) {
-		if (input.anchored && input.ratio >= ENFORCE_AT) return { ...base, next: { triggerRatio: input.ratio, triggerEntryCount: input.entryCount, fallbackRequested: false, stopped: false }, restricted: true, justTriggered: true };
+		if (input.anchored && input.ratio >= ENFORCE_AT) return { ...base, next: { triggerRatio: input.ratio, triggerEntryCount: input.entryCount, fallbackRequested: false, stopped: false, restrictedRequests: 1 }, restricted: true, justTriggered: true };
 		return { ...base, next: undefined, restricted: false };
 	}
-	let next: EnforceState = prev;
+	// restrictedRequests counts restricted evaluations (trigger = 1); undefined tolerated as 0 so
+	// legacy/test states without the counter still work (TOOL-LOSS).
+	const restrictedRequests = (prev.restrictedRequests ?? 0) + 1;
+	let next: EnforceState = { ...prev, restrictedRequests };
 	let triggerFallback = false;
 	let stoppedNow = false;
-	if (input.attempts >= ENFORCE_GRACE_ATTEMPTS && !prev.fallbackRequested) { next = { ...next, fallbackRequested: true }; triggerFallback = true; }
-	if (input.attempts >= 2 * ENFORCE_GRACE_ATTEMPTS && next.fallbackRequested && input.ratio > ENFORCE_TARGET_AT) { stoppedNow = !prev.stopped; next = { ...next, stopped: true }; }
+	if ((input.attempts >= ENFORCE_GRACE_ATTEMPTS || restrictedRequests >= 2 * ENFORCE_GRACE_ATTEMPTS) && !prev.fallbackRequested) { next = { ...next, fallbackRequested: true }; triggerFallback = true; }
+	if ((input.attempts >= 2 * ENFORCE_GRACE_ATTEMPTS || restrictedRequests >= 4 * ENFORCE_GRACE_ATTEMPTS) && next.fallbackRequested && input.ratio > ENFORCE_TARGET_AT) { stoppedNow = !prev.stopped; next = { ...next, stopped: true }; }
 	return { next, restricted: true, triggerFallback, justTriggered: false, cleared: false, stoppedNow };
 }
-export function enforcementNote(input: { estTokens: number; limit: number; attempts: number; stopped: boolean }): string {
+export function enforcementNote(input: { estTokens: number; limit: number; attempts: number; stopped: boolean; fallbackRequested?: boolean }): string {
 	const target = Math.round(ENFORCE_TARGET_AT * input.limit);
 	const toFree = Math.max(0, input.estTokens - target);
 	const pct = Math.round(ENFORCE_TARGET_AT * 100);
 	if (input.stopped) return "CONTEXT ENFORCEMENT \u2014 WORK STOPPED: only the folding tools are available. The context is at ~" + input.estTokens + " of " + input.limit + " tokens; fold older ranges until it is at or below " + target + " (~" + pct + "%), freeing at least " + toFree + " tokens. Fold attempts used: " + input.attempts + ". Checkpoint writes and other tools are unavailable until enforcement clears.";
 	const graceLeft = Math.max(0, ENFORCE_GRACE_ATTEMPTS - input.attempts);
 	const stopLeft = Math.max(0, 2 * ENFORCE_GRACE_ATTEMPTS - input.attempts);
-	return "CONTEXT ENFORCEMENT: only the folding tools are available until the context is at or below " + target + " (~" + pct + "%) of the " + input.limit + "-token limit (now ~" + input.estTokens + "; free at least " + toFree + " tokens). Fold attempts used: " + input.attempts + " (" + graceLeft + " left before the harness compacts for you; " + stopLeft + " left before work stops). Compress finished ranges with ONE well-planned compress call, preserving instructions verbatim, decisions, ids, paths and open threads. Checkpoint writes and other tools are unavailable until enforcement clears.";
+	return "CONTEXT ENFORCEMENT: only the folding tools are available until the context is at or below " + target + " (~" + pct + "%) of the " + input.limit + "-token limit (now ~" + input.estTokens + "; free at least " + toFree + " tokens). Fold attempts used: " + input.attempts + " (" + graceLeft + " left before the harness compacts for you; " + stopLeft + " left before work stops). Compress finished ranges with ONE well-planned compress call, preserving instructions verbatim, decisions, ids, paths and open threads. Checkpoint writes and other tools are unavailable until enforcement clears." + (input.fallbackRequested ? " Harness compaction has already been requested once for this chat; if the context still has not fallen, fold finished ranges with compress." : "");
 }
 export function billionContextHooks(contextLimit: (conversationId: number) => number | undefined, resolveProtection?: ProtectionResolver, options: EnforceOptions = {}) {
 	// Nudge-decision diagnostics (docs/bugs/billion-context-nudge-not-delivered.md): last logged
@@ -585,7 +593,7 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 							console.log("bc-enforce chat=" + chatId + " event=fallback-failed attempts=" + attemptsNow + " error=" + (err instanceof Error ? err.message : String(err)));
 						}
 					}
-					const text = ev.restricted ? enforcementNote({ estTokens: est.tokens, limit, attempts: attemptsNow, stopped: ev.next?.stopped ?? false }) : nudgeText(est.tokens, limit, { anchored: est.anchored, sinceFoldTokens, growthFloorTokens: Math.max(2000, Math.round(limit * 0.02)), lastFoldAdequate: st ? !st.stall : undefined, suggestion });
+					const text = ev.restricted ? enforcementNote({ estTokens: est.tokens, limit, attempts: attemptsNow, stopped: ev.next?.stopped ?? false, fallbackRequested: enforceStates.get(chatId)?.fallbackRequested ?? false }) : nudgeText(est.tokens, limit, { anchored: est.anchored, sinceFoldTokens, growthFloorTokens: Math.max(2000, Math.round(limit * 0.02)), lastFoldAdequate: st ? !st.stall : undefined, suggestion });
 					{
 						const ratio = est.tokens / limit;
 						const band = ratio >= EMERGENCY_AT ? "emergency" : ratio >= GENTLE_AT ? "gentle" : "below";

@@ -2,6 +2,16 @@
 
 Finished Nov-Dec 2026 sections and done cards are archived read-only in docs/agents/archive/PLAN-2026-11-and-12.md.
 
+## TOOL-LOSS [~] agent_c agent/c-tool-loss — (found while working) agent_a lost codemode/delegate/workspace tools mid-chat (2026-12-24)
+
+Owner handoff 2026-12-24: agent_a's lead chat lost all workspace/code tools mid-chat (only billion-context tools remained) after working for hours; owner changed nothing, no deploy. A codemode call then failed verbatim "Function codemode not available in this chat. No tool calls were made." Researchers R1/R2/R3 (verdicts in NOTES 2026-12-24) ruled in billion-context graduated enforcement as the exact BC-only mechanism: the per-request payload filter shrinks tools to the 6 BC fold tools at >=95% context. Lead-verified flaw: fallback compaction and the stopped state are reachable only via compress attempts (countFoldAttempts), so a chat that makes zero fold attempts is restricted forever — the ratio never drops, fallback is never requested, and nothing clears it short of restart or a fold the model may not attempt. Stored-configure alternatives (R2) cannot produce exactly BC-only.
+
+### Card 1: enforcement rescue — fallback compaction reachable with zero fold attempts
+- Depends on: nothing.
+- Needs: R1/R2/R3 verdicts recorded in NOTES (2026-12-24 TOOL-LOSS entries); lead verification of nudge.ts evaluateEnforcement/filterPayloadTools.
+- Build: src/extensions/billion-context/nudge.ts — EnforceState gains restrictedRequests (trigger evaluation = 1; undefined tolerated as 0 for legacy/test states); fallback requested once when attempts>=ENFORCE_GRACE_ATTEMPTS (existing) OR restrictedRequests>=2*ENFORCE_GRACE_ATTEMPTS regardless of attempts below grace (stall rescue — attempts are monotonic, so 1-2 attempts strand exactly like 0; reviewer Major widened this from an attempts==0 gate); stopped also when restrictedRequests>=4*ENFORCE_GRACE_ATTEMPTS && fallbackRequested && ratio>ENFORCE_TARGET_AT; at-target clear also when prev.fallbackRequested (post-compaction anchor lag); enforcementNote gains an optional fallbackRequested sentence, wired in beforeRequest. tests/bc-enforce.test.ts pins (trigger deepEqual flipped same-strength, with reason). Bug doc docs/bugs/enforcement-strands-chat-without-fold-attempt.md.
+- Acceptance: targeted bc-enforce green incl new pins (stall rescue at 6 restricted requests and not before for attempts 0/1/2, stopped at 12 chained from trigger with no stop at 7-11, clear-after-fallback on unanchored estimate, existing hysteresis/grace/stopped unchanged); full suite vs 23-fail container baseline; typecheck CI; independent reviewer; PR pinned CI green + merge + closeout, claim released.
+
 ## VOICE-MODE-FIXES [x] agent_c agent/c-voice-mode-fixes — MERGED PR #687 (merge c2d480f2f4ffa10e331955e93216cda6b2f8f70a, pinned 93eb38fab777d7b0a9beb2d94debf6707efe04e2, CI green)
 
 Owner asks (verbatim): "2 things: 1. Let's automatically disable Keep Going while in Conversation (speaking) mode. 2. The TTS model is receiving some metadata so Im hearing like code before the actual output."
