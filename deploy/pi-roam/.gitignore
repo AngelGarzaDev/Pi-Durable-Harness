@@ -1,0 +1,3 @@
+# Local domain choice; the placeholder template values live in .env itself.
+.env
+.scratch-test/
