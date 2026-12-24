@@ -50,7 +50,7 @@ test("elementUnlock plays a silent clip on one element and restores it", () => {
 test("the Conversation button unlocks audio on the click; the per-reply Read aloud button is gone", () => {
 	// FLIP (conversation mode): the checkbox onchange unlock pin is gone with the checkbox; the Conversation
 	// entry click now unlocks first, synchronously, before startListening collects the entry recording.
-	assert.match(src, /convoBtn\.onclick = async \(\) => \{[\s\S]*?unlockAudio\(\);\s*const started = await startListening\(\);/, "Conversation entry unlocks on the click before listening");
+	assert.match(src, /convoBtn\.onclick = async \(\) => \{[\s\S]*?unlockAudio\(\);\s*let started = false;\s*try \{\s*started = await startListening\(\);\s*\} catch \{\s*started = false;\s*\}/, "Conversation entry unlocks on the click before listening");
 	assert.doesNotMatch(voiceSrc, /function speakButton\(/, "no per-reply Read aloud button builder remains in app/player sources");
 	assert.doesNotMatch(voiceSrc, /speakbtn/, "no Read aloud button class remains in the JS sources");
 	assert.doesNotMatch(cssSrc, /speakbtn/, "no Read aloud button CSS remains");

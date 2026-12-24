@@ -295,6 +295,7 @@ export const appState = {
 	micStop: null,
 	convoOn: false,
 	convoPhase: "off",
+	convoKeepGoingChatId: null,
 	convoGen: 0,
 	convoStarting: false,
 	discardNextClip: false,

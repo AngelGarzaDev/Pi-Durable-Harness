@@ -103,6 +103,7 @@ export function textOf(message: Message | undefined): string {
 	return "";
 }
 
+let reviewKeepGoingEffectiveOn: ((conversationId: number) => boolean) | undefined;
 type ReviewInput = { request: string; answer: string; reviewerModel?: string; reviewerProvider?: string; keepGoing?: KeepGoingDecision };
 type ReviewState = { phase: "review" };
 
@@ -148,8 +149,9 @@ export const ReviewTask = defineTask<ReviewInput, ReviewState, YieldDecision, ob
 			let keepGoingStop: "done" | "cap" | "empty" | "awaiting" | undefined;
 			const keepGoing = task.input.keepGoing;
 			if (verdict.kind !== "fail" && keepGoing) {
-				if ("continue" in keepGoing) decision = { continue: KEEP_GOING_TEXT };
-				else keepGoingStop = keepGoing.stop;
+				if ("continue" in keepGoing) {
+					if (!(reviewKeepGoingEffectiveOn && !reviewKeepGoingEffectiveOn(runtime.conversationId))) decision = { continue: KEEP_GOING_TEXT };
+				} else keepGoingStop = keepGoing.stop;
 			}
 			await runtime.commit(async (tx) => {
 				await handle.admit(tx, {
@@ -173,7 +175,8 @@ export const ReviewTask = defineTask<ReviewInput, ReviewState, YieldDecision, ob
 // `keepGoing` (optional) is the per-chat keep-going switch: when it is on for a chat, the hook precomputes the
 // keep-going decision and the review task applies it when the answer stands (PASS or reviewer error), so enabling
 // review does not silently turn keep-going off (onYield is first-result-wins and this extension runs first).
-export function reviewExtension(settings: ReviewSettings, keepGoing?: { isOn(conversationId: number): boolean; get(conversationId: number): { maxContinues?: number } }) {
+export function reviewExtension(settings: ReviewSettings, keepGoing?: { isOn(conversationId: number): boolean; effectiveOn?: (conversationId: number) => boolean; get(conversationId: number): { maxContinues?: number } }) {
+	reviewKeepGoingEffectiveOn = keepGoing?.effectiveOn ? (id) => keepGoing.effectiveOn!(id) : undefined;
 	return defineExtension({
 		name: "answer-review",
 		tasks: [ReviewTask],
@@ -187,7 +190,7 @@ export function reviewExtension(settings: ReviewSettings, keepGoing?: { isOn(con
 					const text = textOf(latest?.model?.[0]);
 					if (!text || text.startsWith(REVIEW_MARK)) return undefined;
 					const review = settings.get(api.conversationId);
-					const keepGoingDecision = keepGoing?.isOn(api.conversationId)
+					const keepGoingDecision = keepGoing?.isOn(api.conversationId) && (keepGoing.effectiveOn ? keepGoing.effectiveOn(api.conversationId) : true)
 						? decideKeepGoing({
 								answer: answerText(answer),
 								continuesSoFar: countContinues(page.items.filter((e: EntryRecord) => e.kind === "pi.user").map((e: EntryRecord) => textOf(e.model?.[0]))),

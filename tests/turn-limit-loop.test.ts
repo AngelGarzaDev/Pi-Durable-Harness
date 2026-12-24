@@ -74,10 +74,10 @@ function makeFaux(responses: string[]) {
 	return { models, cleanup: () => unregisterApiProviders(apiId), modelId: core.getModel().id };
 }
 
-function makeWatcher(models: any, opts: { on?: boolean; maxContinues?: number } = {}) {
+function makeWatcher(models: any, opts: { on?: boolean; maxContinues?: number; effectiveOn?: boolean } = {}) {
 	return createTurnLimitWatcher({
 		context: {},
-		keepGoing: { get: () => ({ on: opts.on ?? true, maxContinues: opts.maxContinues ?? 1 }) },
+		keepGoing: { get: () => ({ on: opts.on ?? true, maxContinues: opts.maxContinues ?? 1 }), effectiveOn: () => opts.effectiveOn ?? (opts.on ?? true) },
 		reviews: { get: () => ({}) },
 		models,
 	} as never);
@@ -170,6 +170,18 @@ test("keep-going off: the turn limit stands with no check and no resume", async 
 	try {
 		const conv = new FakeConv([userEntry("Migrate the database"), callEntry("bash", { command: "ls" }), resultEntry("bash", true)], [], faux.modelId);
 		makeWatcher(faux.models, { on: false })(conv as never, new FakeSubmission(TURN_LIMIT) as never);
+		await new Promise((r) => setTimeout(r, 300));
+		assert.equal(conv.writes.length, 0);
+		assert.equal(conv.drafts.length, 0);
+	} finally {
+		faux.cleanup();
+	}
+});
+test("voice held: the turn limit stands with no check and no resume even with keep-going on", async () => {
+	const faux = makeFaux(["PROGRESSING\nMore work to do."]);
+	try {
+		const conv = new FakeConv([userEntry("Migrate the database"), callEntry("bash", { command: "ls" }), resultEntry("bash", true)], [], faux.modelId);
+		makeWatcher(faux.models, { on: true, effectiveOn: false })(conv as never, new FakeSubmission(TURN_LIMIT) as never);
 		await new Promise((r) => setTimeout(r, 300));
 		assert.equal(conv.writes.length, 0);
 		assert.equal(conv.drafts.length, 0);

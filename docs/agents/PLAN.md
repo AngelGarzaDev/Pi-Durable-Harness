@@ -2,6 +2,22 @@
 
 Finished Nov-Dec 2026 sections and done cards are archived read-only in docs/agents/archive/PLAN-2026-11-and-12.md.
 
+## VOICE-MODE-FIXES [~] agent_c agent/c-voice-mode-fixes
+
+Owner asks (verbatim): "2 things: 1. Let's automatically disable Keep Going while in Conversation (speaking) mode. 2. The TTS model is receiving some metadata so Im hearing like code before the actual output."
+
+### Card 1: Keep Going hold while in Conversation mode
+- Depends on: nothing.
+- Needs: nothing (design decided by lead, recorded in NOTES).
+- Build: in-memory server-side voice hold on KeepGoingSettings (`effectiveOn` = persisted switch AND not held); hook + turn-limit watcher gate on `effectiveOn`; `settings.keep-going` protocol gains optional `voiceHold`/`conversationId`; handler sets/clears the hold for an explicit chat (subagent chats rejected as today); client sets the hold on Conversation-mode entry and releases it in `exitConversation` for the captured chat id; socket close clears the hold. Files: src/agent/keep-going-hook.ts, src/agent/turn-limit.ts, shared/protocol.ts, src/ws/handlers-settings.ts, src/server.ts, public/state.js, public/app.js, public/voice/conversation.js.
+- Acceptance: unit test for hold semantics (persisted switch/view unchanged while held); turn-limit fake gains `effectiveOn`; conversation-mode pins for entry/exit wiring; targeted suites + typecheck + full suite at baseline.
+
+### Card 2: speech cleaner drops code/metadata before TTS
+- Depends on: nothing (independent of Card 1).
+- Needs: nothing.
+- Build: client `cleanForSpeech` (public/views/voice-view.js) drops fenced code entirely including unclosed fences (no spoken placeholder), keeps link text but drops destinations, drops bare URLs and HTML tags; then existing mark strip + whitespace collapse. Emotion-tag behaviour unchanged.
+- Acceptance: voice-view tests (closed fence gone with no placeholder, unclosed fence dropped, link text only, bare URL gone, HTML gone); targeted suites green.
+
 ## TTS-MODEL-PROBE — probe available TTS models into a dropdown (owner 2026-12-24) [x] agent_c agent/c-tts-model-probe — MERGED PR #681 (merge bdb2bbd7e2dba05b355bfdb99112e77bf4010baa, pinned 7d30cfb86bbf4d10c56cc6de87de5251ac348c02, CI test+compose-config success; claim released 51e62e6f400364cd620ec395e4eb1af43c0575a0 on origin/agent/shared-claims)
 
 **TTS-MODEL-PROBE.** Depends: nothing (builds on TTS-VOICE-CLONE merged PR #662). Owner request: in Settings, the Text-to-speech model field should probe the configured TTS server for available models and list them as a dropdown menu.
