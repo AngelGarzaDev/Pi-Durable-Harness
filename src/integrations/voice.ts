@@ -176,7 +176,7 @@ export class VoiceClient {
 		if (sample.length > MAX_AUDIO_BYTES) throw new VoiceError("The voice sample is too large.");
 		const form = new FormData();
 		form.append("name", this.opts.ttsVoice?.trim() || "default");
-		form.append("file", new Blob([sample], { type: mime || "application/octet-stream" }), fileName || "voice-sample.wav");
+		form.append("file", new Blob([new Uint8Array(sample)], { type: mime || "application/octet-stream" }), fileName || "voice-sample.wav");
 		await this.call(this.ttsBase, "/voices", { method: "POST", body: form }, VOICE_ENROLL_TIMEOUT_MS);
 	}
 

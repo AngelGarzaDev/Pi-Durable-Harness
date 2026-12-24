@@ -3752,7 +3752,7 @@ function renderTtsSampleStatus(meta) {
 	if (!ttsSampleStatus) return;
 	if (!meta) ttsSampleStatus.textContent = "No voice sample saved.";
 	else ttsSampleStatus.textContent = "Voice sample: " + meta.fileName + " (" + meta.ext + ", " + meta.bytes + " bytes) - " + (meta.enrolled ? "enrolled on the TTS server." : "saved, not enrolled yet (save the Voice server settings to enrol it).");
-	if (ttsSampleDeleteBtn) ttsSampleDeleteBtn.disabled = !meta;
+	if (ttsSampleDeleteBtn) (/** @type {HTMLButtonElement} */ (ttsSampleDeleteBtn)).disabled = !meta;
 }
 function showSettings(msg) {
 	const previousTtsEmotion = appState.current?.ttsEmotion;
