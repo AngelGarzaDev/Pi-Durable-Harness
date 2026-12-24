@@ -11,6 +11,15 @@ export function showFilterKey(chatId) {
 	return `showfilter:${chatId}`;
 }
 
+// EVERYTHING-OPEN (OPEN-1): transcript boxes — work runs, tool rows, event pills, fold
+// summaries, subagent reports — start expanded while the mode is Everything. This is a
+// creation-time default only: switching modes never re-renders (see header), and a manual
+// toggle in app.js still wins for runs/tool rows via the closed sets in state.js. Thinking
+// rows predate this helper: they always start open and CSS hides them outside Everything.
+export function boxesExpandedByDefault(mode) {
+	return normalizeShowMode(mode) === "everything";
+}
+
 export function showFilterClass(mode) {
 	return `show-${normalizeShowMode(mode)}`;
 }
