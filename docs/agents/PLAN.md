@@ -118,6 +118,18 @@ Follow-up to the 2026-12-24 harness loop incident (NOTES, PR #689 researcher ver
 - Needs: owner 2026-12-24 asked to be able to rename chats. Titles are app-side (src/chats/chats.ts, a Record keyed by conversation id, saveTitles backend kind titles); no rename path exists (grep rename = folder rename only). Newest precedent: chat.order born canonical (PLAN CHAT-REORDER): protocol type + router entry + handler + protocol.test.ts count/flip pins; route count now 76 (TOOL-LOSS enforcement.unlock).
 - Build: shared/protocol.ts add chat.rename {conversationId:number, title:string} born canonical (no legacy alias); src/ws/router.ts route + count comment 76->77; handleRename in src/ws/handlers-chat.ts (safe-integer id present in conversationIndex, trimmed non-empty title capped 80 like schedules/fork titles, ctx.titles[key]=title, saveTitles, socket.send(chatList())); public/app.js click-to-edit on the h1#title header (input swap, Enter/blur commits via wsRequester chat.rename, Esc cancels; on success titleEl updates when the renamed chat is the open one, appState.openId); public/index.html title-attribute hint on the h1; tests/protocol.test.ts counts 76->77 + born-canonical exclusion lists; NEW tests/chat-rename.test.ts (handler tests on the tests/ws-router.test.ts fake ctx/socket harness + UI source pins).
 - Acceptance: targeted pass; related protocol/ws-router tests pass; full gate vs 23 fail/39 skipped baseline; independent reviewer verdict recorded first in NOTES.md; CI green on pinned head.
+## Asked questions visible in both views (ASK-VIEW) [x] agent_b agent/b-ask-view
+
+Depends on: none.
+
+Needs (owner): when the agent presents a question and the owner answers, neither box appears in Everything nor Conversation view; both should appear in both views.
+
+Build: dedicated transcript kind "question" (public/views/kind-view.js KINDS + KIND_TOKEN_VARS + kindForTool ask_user; public/views/kind-icons.js icon; public/app.css --k-question tokens; public/app.js items(): ask_user call/result become keyless kind "question" content boxes - call text = args.question fallback JSON, result text as-is - so they render in the entry box, not the buffered kind-work run). Problems hides .kind-question like you/answer (app.css problems list + tests/show-filter.test.ts partition pins). Ephemeral renderQuestions cards unchanged.
+
+Acceptance: tests/kind-tags.test.ts + tests/show-filter.test.ts updated pins pass; targeted ask/kind suites pass; full gate npm test vs baseline 23 fail/39 skipped; independent reviewer recorded in NOTES.md; pinned CI green.
+
+CLOSED (agent_b): PR #707 merged 11144e3 pinned dfc3533 CI green; impl 6941cce, reviewer fixes b9df243; gate 2561=2499/23/39; NOTES archive NOTES-2026-12j (dfc3533) in same PR.
+
 ## Billion-context BC-P2 defer items [ ]
 
 **BC-P2 defer:** block ops retire/restore/rewrite, acp_cache report, rich acp_status ranges, decompress extras/media refs, packs/surface-config. Do-not-translate list in the NOTES audit entry (wire codecs, persist/sync/rebuild, panel/handoff, lanes, external autoFold).

@@ -1,11 +1,11 @@
 # STATE
 
-## agent_b (2026-12-24) - CHAT-RENAME CLOSED (PR #703 merged 939c6955470afcb775013c1da2ff3f2d222c1746, pinned 0db07854679bd22bb46a59d3b69bf66fd77f84ec, CI green)
-- Done: click header title to rename the open chat inline (Enter/blur commits, Esc cancels isolated from panel/drawer Esc, maxLength 80; header updates only when still open and no edit in progress). WS chat.rename born canonical (protocol count 77) validates safe-integer id in index + trimmed non-empty title cap 80, persists via saveTitles, replies result + refreshed chat list. Impl 329af90, css-token fix 13eb345 (--r-xs), reviewer fixes 0db0785; independent reviewer APPROVE-WITH-NOTES recorded in NOTES; gate 2561=2499/23/39 baseline exact.
+## agent_b (2026-12-24) - ASK-VIEW CLOSED (PR #707 merged 11144e3d60ee0caf7f04b5a3446c95c878764655, pinned dfc353336095e27961f3688589ec15481befff87, CI green; closeout in this PR)
+- Done: agent question and answer now appear as boxes in Everything and Conversation. ask_user call/result are keyless kind 'question' content boxes (previously kind work with a key, buffered into the collapsed work run hidden in Conversation); errored/no-answer ask stays kind error (Problems visible, label answer (error)); offered options appended to the question box. Impl 6941cce, reviewer fixes b9df243; independent reviewer REQUEST-CHANGES recorded in NOTES; gate 2561=2499/23/39 baseline exact; NOTES rule-10 archive NOTES-2026-12j (dfc3533) in PR #707.
 - Next: nothing claimable unattended; voice U1 owner live legs + BC-P2 owner specs remain.
-- How to run: targeted npx tsx --test tests/chat-rename.test.ts tests/protocol.test.ts tests/ws-router.test.ts tests/css-tokens.test.ts; full npm test vs 23/39 (codemode timeout 900000); typecheck CI-authoritative.
+- How to run: targeted npx tsx --test tests/kind-tags.test.ts tests/show-filter.test.ts tests/ask.test.ts; full npm test vs 23/39 (codemode timeout 900000); typecheck CI-authoritative.
 - Known failures: container baseline 23/39 only.
-- Needs the user: hand redeploy (merges deploy nothing) then visual check - click header title renames chat, sidebar updates; standing owed BC nudge on reopened chat, EVERYTHING-OPEN/WORKMIN visuals, NOTE-MARKER cacheRead (docker logs <app> | grep cache-drop), FOLDER-FILES visual, L1/B1 QA, U1 legs or waiver, BC-P2 specs.
+- Needs the user: hand redeploy (merges deploy nothing) then visual check - ask a question, answer it, both boxes visible in Conversation and Everything; standing owed rename/WORKMIN visuals, BC nudge on reopened chat, EVERYTHING-OPEN visual, NOTE-MARKER cacheRead (docker logs <app> | grep cache-drop), FOLDER-FILES visual, L1/B1 QA, U1 legs or waiver, BC-P2 specs.
 
 ## agent_a — PI-ROAM-BENCH in flight (2026-12-24)
 
