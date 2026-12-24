@@ -48,3 +48,43 @@ export function anchoredScrollTop(scrollTop, addedHeight) {
 	const added = Number.isFinite(addedHeight) ? Math.max(0, addedHeight) : 0;
 	return Math.max(0, top + added);
 }
+
+// SCROLL-ON-SEND: pick which own-turn entry a pending anchor should land on.
+// baselineId null means "the latest own turn" (chat opened mid-task); any other
+// baseline means "the first own turn after it" (the entry this send created).
+export function pickAnchorEntryId(entries, isOwnTurnEntry, baselineId) {
+	if (!Array.isArray(entries)) return null;
+	let lastOwn = null;
+	let firstAfter = null;
+	let seenBaseline = false;
+	for (const e of entries) {
+		if (!e || e.id === undefined || e.id === null) continue;
+		if (!isOwnTurnEntry(e)) continue;
+		lastOwn = e.id;
+		if (baselineId !== null && baselineId !== undefined && String(e.id) === String(baselineId)) seenBaseline = true;
+		else if (seenBaseline && firstAfter === null) firstAfter = e.id;
+	}
+	if (baselineId === null) return lastOwn;
+	return firstAfter;
+}
+
+// Clamp an anchor target into the scrollable range.
+export function anchorScrollTop(anchorTop, maxTop) {
+	const top = Number.isFinite(anchorTop) ? anchorTop : 0;
+	const max = Number.isFinite(maxTop) ? Math.max(0, maxTop) : 0;
+	return Math.min(Math.max(0, top), max);
+}
+
+// Release the send anchor once what follows the anchor entry fills more than
+// one viewport: from there the normal follow-to-bottom rule takes over.
+export function anchorRelease({ scrollHeight, anchorBottom, clientHeight }) {
+	if (!Number.isFinite(scrollHeight) || !Number.isFinite(anchorBottom) || !Number.isFinite(clientHeight)) return false;
+	return scrollHeight - anchorBottom > clientHeight;
+}
+
+// True while the reader has not scrolled away from the anchored position
+// (compared against the clamped target, so a sub-viewport transcript holds).
+export function anchorStillHeld({ scrollTop, anchorTop, maxTop }) {
+	if (!Number.isFinite(scrollTop)) return false;
+	return Math.abs(scrollTop - anchorScrollTop(anchorTop, maxTop)) <= FOLLOW_SLACK;
+}

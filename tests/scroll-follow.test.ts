@@ -58,7 +58,8 @@ test("a smooth scroll down toward the bottom is not read as scrolling up", () =>
 test("app.js defers refollowAfterLayout to rAF and wires resize + capture toggle", () => {
 	const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 	const app = readFileSync(join(root, "public/app.js"), "utf8");
-	assert.match(app, /function refollowAfterLayout\(\) \{[\s\S]*?requestAnimationFrame\(\(\) => \{ appState\.follow = followAfterResize/, "the follow re-measure runs after paint, not at capture time");
+	assert.match(app, /function refollowAfterLayout\(\) \{[\s\S]*?requestAnimationFrame\(\(\) => \{ (?:if \(appState\.anchor\) \{[^}]*return[^}]*\} )?appState\.follow = followAfterResize/, "the follow re-measure runs after paint, not at capture time");
+	assert.match(app, /requestAnimationFrame\(\(\) => \{ if \(appState\.anchor\)/, "SCROLL-ON-SEND: an anchored reader is not refollowed by layout changes");
 	assert.match(app, /window\.addEventListener\("resize", refollowAfterLayout\);/);
 	assert.match(app, /out\.addEventListener\("toggle", refollowAfterLayout, true\);/);
 	assert.match(app, /function setShowFilter[\s\S]*?paintShowFilter\(\);\s*refollowAfterLayout\(\);/, "VF2: switching the conversation filter re-measures follow after the paint");
@@ -155,4 +156,59 @@ test("app.js wires the load-earlier path (scroll listener, request, handler arm)
 	assert.ok(earlierSeg.indexOf("if (!applied.changed) return;") < earlierSeg.lastIndexOf("maybeLoadEarlier()"), "chain re-trigger is after the no-change return");
 	assert.match(app, /fetchGeneration !== viewPatchStore\.generation\(\)\)\) \{[\s\S]{0,400}if \(appState\.earlierRequestId === null\) maybeLoadEarlier\(\)/);
 	assert.match(app, /appState\.lastTop = out\.scrollTop;[\s\S]{0,300}chain the next page/);
+});
+
+test("SCROLL-ON-SEND: pickAnchorEntryId picks the send entry, or the latest own turn when opened mid-task", () => {
+	const isOwn = (x) => typeof x.id === "string" && x.id.startsWith("u");
+	const e = (id) => ({ id });
+	assert.equal(s.pickAnchorEntryId([e("u1"), e("a1"), e("u2")], isOwn, null), "u2");
+	assert.equal(s.pickAnchorEntryId([e("u1"), e("a1"), e("u2"), e("a2")], isOwn, "u1"), "u2");
+	assert.equal(s.pickAnchorEntryId([e("u1"), e("a1"), e("u2"), e("a2"), e("u3")], isOwn, "u2"), "u3"); // review F1: baseline is the newest prior own turn; anchor is the first own AFTER it, never an earlier one
+	assert.equal(s.pickAnchorEntryId([e("u1"), e("u2")], isOwn, "u2"), null); // review F1: pre-echo render - baseline is the newest own turn, nothing after it yet
+	assert.equal(s.pickAnchorEntryId([e("u1")], isOwn, "u1"), null);
+	assert.equal(s.pickAnchorEntryId([e("a1")], isOwn, "u1"), null);
+	assert.equal(s.pickAnchorEntryId(null, isOwn, null), null);
+});
+
+test("SCROLL-ON-SEND: anchorScrollTop clamps into the scrollable range", () => {
+	assert.equal(s.anchorScrollTop(120, 600), 120);
+	assert.equal(s.anchorScrollTop(900, 600), 600);
+	assert.equal(s.anchorScrollTop(-5, 600), 0);
+	assert.equal(s.anchorScrollTop(NaN, 600), 0);
+});
+
+test("SCROLL-ON-SEND: anchorRelease hands back to follow past one viewport below the anchor", () => {
+	assert.equal(s.anchorRelease({ scrollHeight: 1000, anchorBottom: 300, clientHeight: 400 }), true);
+	assert.equal(s.anchorRelease({ scrollHeight: 1000, anchorBottom: 800, clientHeight: 400 }), false);
+	assert.equal(s.anchorRelease({ scrollHeight: 1000, anchorBottom: 600, clientHeight: 400 }), false);
+	assert.equal(s.anchorRelease({ scrollHeight: NaN, anchorBottom: 300, clientHeight: 400 }), false);
+});
+
+test("SCROLL-ON-SEND: anchorStillHeld tolerates the slack but any real scroll away cancels", () => {
+	const SLACK = 40;
+	assert.equal(s.anchorStillHeld({ scrollTop: 200, anchorTop: 200, maxTop: 600 }), true);
+	assert.equal(s.anchorStillHeld({ scrollTop: 200 + SLACK, anchorTop: 200, maxTop: 600 }), true);
+	assert.equal(s.anchorStillHeld({ scrollTop: 200 + SLACK + 60, anchorTop: 200, maxTop: 600 }), false);
+	assert.equal(s.anchorStillHeld({ scrollTop: 100, anchorTop: 200, maxTop: 600 }), false);
+	assert.equal(s.anchorStillHeld({ scrollTop: 600, anchorTop: 900, maxTop: 600 }), true);
+	assert.equal(s.anchorStillHeld({ scrollTop: NaN, anchorTop: 200, maxTop: 600 }), false);
+});
+
+test("SCROLL-ON-SEND: app.js and capture.js wire the anchor end to end", () => {
+	const here = dirname(fileURLToPath(import.meta.url));
+	const appSrc = readFileSync(join(here, "../public/app.js"), "utf8");
+	const captureSrc = readFileSync(join(here, "../public/voice/capture.js"), "utf8");
+	assert.match(appSrc, /box\.dataset\.entryId = e\.id/);
+	assert.match(appSrc, /pendingAnchor = \{ conversationId: appState\.viewConvId, baselineId: appState\.lastOwnEntryId/);
+	assert.match(appSrc, /anchorRelease\(\{ scrollHeight: out\.scrollHeight, anchorBottom: pos\.bottom, clientHeight: out\.clientHeight \}\)/);
+	assert.match(appSrc, /switchingToFull\) \{ appState\.anchor = null; appState\.pendingAnchor = null; if \(workingText\(msg\.working\)\) appState\.pendingAnchor/);
+	assert.match(captureSrc, /pendingAnchor = \{ conversationId: appState\.viewConvId, baselineId: appState\.lastOwnEntryId/);
+	assert.match(captureSrc, /if \(!\(appState\.workingById && appState\.workingById\[String\(appState\.viewConvId\)\]\)\) appState\.pendingAnchor/, "review F2: spoken turns get the typed-send idle guard");
+	assert.match(appSrc, /whenBusy !== "steer" && !\(appState\.workingById && appState\.workingById\[String\(appState\.viewConvId\)\]\)\)/, "review F2/F3: idle-only send condition");
+	assert.match(appSrc, /else \{ appState\.pendingAnchor = null; appState\.anchor = null; \}/, "review F2: busy/steer send cancels any existing anchor");
+	assert.match(appSrc, /anchorStillHeld\(\{ scrollTop: out\.scrollTop, anchorTop: relTop/, "review F3: scroll listener cancels the anchor on manual scroll");
+	assert.match(appSrc, /switchingConversation\) \{ appState\.anchor = null; appState\.pendingAnchor = null; appState\.follow = true; \}/, "review F3/F4: patch-path switch clears the anchor and lands at the newest message");
+	assert.match(appSrc, /if \(!appState\.anchor\) \{ out\.scrollTo\(\{ top: anchoredScrollTop\(out\.scrollTop, out\.scrollHeight - prevHeight\)/, "review F3: load-earlier skips its restore jump while anchored");
+	assert.match(appSrc, /anchoredTop !== null\) \{ appState\.follow = false; out\.scrollTo\(\{ top: anchoredTop, behavior: "instant" \}\);/, "review F3: render tail pins the anchored entry to the top");
+	assert.match(appSrc, /else if \(anchorEl\.offsetHeight\)/, "review F5: a hidden anchor is kept, not dropped");
 });

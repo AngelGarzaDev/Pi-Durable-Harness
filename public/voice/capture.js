@@ -383,6 +383,7 @@ function handleTurnClosed(msg) {
 	if (appState.convoOn && (phase === "hearing" || phase === "waiting" || phase === "listening")) {
 		appState.convoPhase = "thinking";
 		appState.follow = true; // VF2: a completed spoken turn re-sticks to the newest reply (typed-send parity)
+		if (!(appState.workingById && appState.workingById[String(appState.viewConvId)])) appState.pendingAnchor = { conversationId: appState.viewConvId, baselineId: appState.lastOwnEntryId ?? null }; // SCROLL-ON-SEND: pin the spoken turn to the top like a typed send (idle only, typed-send parity; review F2)
 		deps.debug?.record("turn-closed", { turnId: typeof closedTurnId === "number" ? closedTurnId : null, phase }); // VF3
 		if (typeof closedTurnId === "number") deps.debug?.finaliseMicTurn(closedTurnId, "closed"); // VF3
 		refreshConvoBtn();

@@ -253,6 +253,12 @@ export const appState = {
 	lastViewResyncAt: -10000,
 	follow: true,
 	lastTop: 0,
+	// SCROLL-ON-SEND: anchored entry {entryId, conversationId} while its reply fills below it;
+	// pendingAnchor {conversationId, baselineId} waits for the sent entry to render;
+	// lastOwnEntryId is the newest own-turn entry id from the last render (send baseline).
+	anchor: null,
+	pendingAnchor: null,
+	lastOwnEntryId: null,
 	// Load-earlier paging (PLAN LE2): a page request is running, and the view
 	// window does not start at the transcript beginning (earlier entries exist).
 	earlierGeneration: undefined,
