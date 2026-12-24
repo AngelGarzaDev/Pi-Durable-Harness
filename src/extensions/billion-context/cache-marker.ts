@@ -18,20 +18,38 @@ const isNote = (m: Msg) => !!m && m.role === "user" && NOTE.test(firstText(m));
 export function moveCacheMarkerOffNotes(payload: unknown): unknown | undefined {
 	const messages = (payload as { messages?: unknown } | null)?.messages;
 	if (!Array.isArray(messages)) return undefined;
-	const at = (messages as Msg[]).findLastIndex((m) => !!m && Array.isArray(m.content) && m.content.some((b) => (b as Rec)?.cache_control));
-	if (at < 1 || !isNote(messages[at])) return undefined;
+	const msgs = messages as Msg[];
+	// Manual reverse scan instead of findLastIndex: tsconfig targets ES2022, whose lib has no findLastIndex.
+	let at = -1;
+	for (let i = msgs.length - 1; i >= 0; i--) {
+		const m = msgs[i] as Msg | null;
+		if (!m) continue;
+		const content: unknown = m.content;
+		if (Array.isArray(content) && content.some((b) => (b as Rec)?.cache_control)) { at = i; break; }
+	}
+	if (at < 1 || !isNote(msgs[at])) return undefined;
 	let to = at - 1;
-	while (to >= 0 && (messages[to] == null || isNote(messages[to]) || (Array.isArray(messages[to].content) && messages[to].content.length === 0))) to--;
+	while (to >= 0) {
+		const m = msgs[to] as Msg | null;
+		if (m == null || isNote(m)) { to--; continue; }
+		const content: unknown = m.content;
+		if (Array.isArray(content) && content.length === 0) { to--; continue; }
+		break;
+	}
 	if (to < 0) return undefined;
-	const target = messages[to] as Msg;
-	if (typeof target.content !== "string" && !Array.isArray(target.content)) return undefined;
-	const blocks: Rec[] = typeof target.content === "string" ? [{ type: "text", text: target.content }] : [...(target.content as Rec[])];
-	const last = blocks.at(-1);
+	const target = msgs[to] as Msg;
+	const targetContent: unknown = target.content;
+	if (typeof targetContent !== "string" && !Array.isArray(targetContent)) return undefined;
+	const blocks: Rec[] = typeof targetContent === "string" ? [{ type: "text", text: targetContent }] : [...(targetContent as Rec[])];
+	const last = blocks[blocks.length - 1] as Rec | undefined;
 	if (!last || !MARKABLE.has(String(last.type))) return undefined;
-	const marker = (messages[at].content as Rec[]).find((b) => b.cache_control)!.cache_control;
-	blocks[blocks.length - 1] = { ...last, cache_control: marker };
-	const next = [...messages];
+	const noteBlocks = msgs[at].content as Rec[];
+	const marked = noteBlocks.find((b) => b.cache_control);
+	if (!marked) return undefined;
+	blocks[blocks.length - 1] = { ...last, cache_control: marked.cache_control };
+	const stripped = noteBlocks.map((b) => Object.fromEntries(Object.entries(b).filter(([key]) => key !== "cache_control")));
+	const next = [...msgs];
 	next[to] = { ...target, content: blocks };
-	next[at] = { ...messages[at], content: (messages[at].content as Rec[]).map(({ cache_control: _drop, ...b }) => b) };
+	next[at] = { ...msgs[at], content: stripped };
 	return { ...(payload as Rec), messages: next };
 }
