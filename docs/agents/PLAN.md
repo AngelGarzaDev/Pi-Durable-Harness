@@ -164,3 +164,18 @@ User request: when sending a task, scroll so the user message is at the top of t
 - Depends on: Cards A-B.
 - Build: independent reviewer on full diff (record FIRST in NOTES), commit named files, PR, CI green, pinned merge, closeout STATE/NOTES. Claim released at closeout; PI-ROAM-BENCH claim d216afa stays (pilot still blocked on owner model inputs).
 - Acceptance: merged to main with CI green at pinned sha.
+
+## ASK-BOX-THEME — restyle ask_user question/answer boxes to theme [~] agent_a agent/a-ask-box-theme
+
+User request: when the agent asks a question and the user responds, those boxes are ugly and not consistent with the rest of the theme. Correct that.
+
+### Card A — CSS restyle
+- Depends on: nothing (claim checked free 2026-12-24; ASK-VIEW merged PR707/708).
+- Needs: app.js keyless ask item rendering (tool-call/tool-result + kind-question holder rows) + app.css kind-question/dock-card/user-bubble tokens (mapped 2026-12-24).
+- Build: public/app.css only: question boxes (.kind-question .kind-body) take the dock question-card tokens (--question-bg/--question-border) instead of surface + 45% grey --k-question border; answer boxes (.tool-result.kind-question) take user-bubble tokens (--user/--user-text); align the question gutter icon with the box headline (padding-top like kind-answer). No markup/kind-mapping changes.
+- Acceptance: question box reads as the existing .question card; answer box reads as a user bubble; gutter icon aligns with box text; kind-tags pins for grid/token/box still pass.
+
+### Card B — tests + gate
+- Depends on: Card A.
+- Build: extend tests/kind-tags.test.ts static pins for the new token rules + icon alignment (same strength); targeted kind-tags/ask tests; full suite vs 23/39 baseline; independent reviewer on full diff (record FIRST in NOTES); PR, pinned CI, merge, closeout. Claim released at closeout (PI-ROAM-BENCH claim stays).
+- Acceptance: merged to main with CI green at pinned sha; no weakened/deleted tests (only added pins).

@@ -67,6 +67,8 @@ test("ALIGN-FIX: the stale LIVE-STREAM gutter comment is gone", () => {
 
 test("ICON-ALIGN: each gutter icon drops to its box headline line, not the box top", () => {
 	assert.ok(css.includes(".kind-answer > .kind-icon, .fold-row > .kind-icon { padding-top: .55rem; }"), "answer and fold icons offset by their .55rem box padding");
+	assert.ok(css.includes(".kind-question > .kind-icon { padding-top: .55rem; }"), "question icon offsets by its .55rem box padding (ASK-BOX-THEME)");
+	assert.ok(css.includes(".entry > .kind-question .kind-body { background: var(--question-bg); border: 1px solid var(--question-border); border-radius: var(--radius-lg); padding: .55rem .8rem; }"), "question body padding the .55rem offset derives from (ASK-BOX-THEME)");
 	assert.ok(css.includes(".kind-steer > .kind-icon { padding-top: .6rem; }"), "steer icon offsets by its .6rem box padding");
 	assert.ok(css.includes(".run-row > .kind-icon, .kind-subagent:has(.subagent-report-row) > .kind-icon { padding-top: .75rem; }"), "wrench and subagent-report icons offset by card .55rem + summary .2rem");
 	assert.ok(css.includes(".kind-thinking > .kind-icon { padding-top: .2rem; }"), "thinking icon offsets by its summary padding");
