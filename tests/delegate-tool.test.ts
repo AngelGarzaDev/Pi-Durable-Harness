@@ -19,6 +19,9 @@ import { DELEGATE_ROLES, DELEGATE_ROLE_SPECS } from "../src/extensions/delegate/
 import { delegateBudgetExtension } from "../src/extensions/delegate/budget.ts";
 import type { DelegateBudgetRecord } from "../src/extensions/delegate/settings.ts";
 import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_CONTINUE_TOOL_NAME, DELEGATE_RESULT_ENTRY_KIND, DELEGATE_TOOL_NAME, DelegateCancelledSignal, DelegateLimiter, capDetailTask, childAnswerText, createDelegateTool, createDelegateTools, delegateLimitText, delegateReportText, delegateWaitText, findDelegateReceipt, foregroundCancelKey, foregroundDelegateText, requestDelegateCancel, runningSubagents } from "../src/extensions/delegate/tool.ts";
+import * as delegateToolModule from "../src/extensions/delegate/tool.ts";
+import { CCR_ELIDE_CHARS, elideLargeToolResults } from "../src/extensions/billion-context/nudge.ts";
+const capAnswerFn = (delegateToolModule as unknown as { capAnswer?: (answer: string, childId: number | string) => string }).capAnswer;
 
 // A stand-in for a parent-enabled extension (browser/github/MCP/...): the child must inherit it.
 const extraExtension = defineExtension({
@@ -216,6 +219,31 @@ test("delegate: answers over the cap are truncated with a pointer to the child c
 	assert.ok(t.includes("truncated 1000 chars"), "tool result reports the truncation");
 	assert.equal(t.includes(big), false, "the full oversized answer is not copied into the parent");
 });
+
+test("ANSWER-CAP: capped long answers pass elision as text, not a placeholder", () => {
+	assert.equal(typeof capAnswerFn, "function", "capAnswer is exported for the elision pipeline test");
+	const capAnswer = capAnswerFn!;
+	assert.ok(DELEGATE_MAX_ANSWER_CHARS < CCR_ELIDE_CHARS, "answer cap stays below the elision threshold so the constants cannot collide");
+	const asToolResult = (text: string) => {
+		const entry: any = { id: 1, conversationId: 1, kind: "pi.tool", model: [{ role: "toolResult", toolCallId: "t1", toolName: "delegate", content: [{ type: "text", text }], timestamp: 0 }] };
+		return { entry, message: structuredClone(entry.model[0]) };
+	};
+	for (const size of [15000, 900000]) {
+		const capped = capAnswer("x".repeat(size), 7);
+		assert.ok(capped.length <= CCR_ELIDE_CHARS, "capped " + size + " answer fits under elision: " + capped.length + " <= " + CCR_ELIDE_CHARS);
+		const { entry, message } = asToolResult(capped);
+		const out: any[] = elideLargeToolResults([message], [entry]) as any[];
+		const text = out[0].content[0].text as string;
+		assert.ok(!text.includes("Large tool result elided"), "parent sees the capped text, not a placeholder, for size " + size);
+		assert.ok(text.includes("full answer is in child chat 7"), "closing pointer survives for size " + size);
+	}
+	const small = "y".repeat(11400);
+	assert.equal(capAnswer(small, 7), small, "an 11400 char answer is unchanged by the cap");
+	const smallRt = asToolResult(small);
+	const smallOut: any[] = elideLargeToolResults([smallRt.message], [smallRt.entry]) as any[];
+	assert.equal(smallOut[0].content[0].text, small, "an 11400 char answer is unchanged by elision");
+});
+
 
 	test("delegate: an unknown role (an unlisted name) is an error result, not a crash", async () => {
 	const h = await setup();
