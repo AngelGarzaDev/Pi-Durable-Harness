@@ -1,0 +1,31 @@
+# Pi Roam benchmark bench Pi on htpc (PI-ROAM-BENCH, agent_a).
+# Own project only: always pass -p pi-roam-bench-a. Never touch production
+# stacks (pi-durable-web:8787, pi-durable-prod:8790) or any other project.
+# Prereq: ROAM_SRC on htpc holds the pinned earendil-works/pi checkout
+# (583bd4056f717d8fb42f518c91e432e72e9d5aff) already npm ci + built (runbook).
+name: pi-roam-bench-a
+
+services:
+  roam:
+    image: node:26
+    # Proven smoke config (runbook §1): image `node` user (bare uid has no
+    # passwd entry -> uv_os_get_passwd ENOENT) and :z on the source bind
+    # (htpc SELinux denied unlabeled bind-mount reads; builds 1-4 failed).
+    user: node
+    working_dir: /src/pi
+    # Foreground server (no supervisor in this smoke setup; see runbook).
+    command: ["node", "--conditions=source", "--disable-warning=ExperimentalWarning",
+      "apps/roam/src/bin.ts", "server", "--pi", "bench", "--port", "8799", "--host", "0.0.0.0"]
+    environment:
+      PI_ROAM_PI_ENV_DAEMONS: "${PI_ROAM_PI_ENV_DAEMONS:-}"
+    ports:
+      - "127.0.0.1:18787:8799"
+    volumes:
+      - "${ROAM_SRC:?set ROAM_SRC to the pinned pi checkout on htpc}:/src/pi:z"
+      - bench-home:/home/node
+    labels:
+      - "durable-web.agent=a"
+      - "durable-web.branch=agent/a-pi-roam-benchmark"
+      - "durable-web.roam-sha=583bd4056f717d8fb42f518c91e432e72e9d5aff"
+volumes:
+  bench-home:
