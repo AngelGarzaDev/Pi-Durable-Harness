@@ -132,6 +132,68 @@ test("WorkingTracker derives/clears failed, broadcasts new failures, and onIdle 
 	await tracker.stopAll();
 });
 
+// VF1: a NEW model_error while idle is logged durably via onFailure, once per task (or per
+// notice-text change when no taskId is carried). Seeding never fires; other reasons never fire.
+test("WorkingTracker onFailure fires once per new model_error and never for seeds or other reasons (VF1)", async () => {
+	const failures: Array<{ id: number; taskId: string | undefined; reason: string; detail: string | undefined }> = [];
+	let emit: ((live: unknown) => void) | undefined;
+	const watch = {
+		value: { runFailure: { taskId: "t-seed", reason: "model_error", detail: "seeded boom" } } as unknown,
+		start: (cb: (call: { kind: string; value: unknown }) => void) => { emit = (live) => cb({ kind: "value", value: live }); },
+		stop: async () => {},
+	};
+	const tracker = new WorkingTracker(
+		{ watchDoc: async () => watch as never, snapshotLive: async () => undefined },
+		() => {},
+		{ onFailure: (id, failure) => failures.push({ id, taskId: failure.taskId, reason: failure.reason, detail: failure.detail }) },
+	);
+	await tracker.refresh([1]);
+	assert.ok(emit, "watch started");
+	assert.match(tracker.failedMap()["1"] ?? "", /seeded boom/, "the seeded failure still marks the chat failed");
+	assert.deepEqual(failures, [], "seeding never fires onFailure");
+	emit({ run: {} });
+	assert.deepEqual(tracker.failedMap(), {}, "a new run clears the seeded failure");
+	emit({ runFailure: { taskId: "t1", reason: "model_error", detail: "boom one" } });
+	assert.equal(failures.length, 1, "a new model_error task fires onFailure once");
+	emit({ runFailure: { taskId: "t1", reason: "model_error", detail: "boom one" } });
+	assert.equal(failures.length, 1, "the same task again does not re-fire");
+	emit({ runFailure: { taskId: "t2", reason: "model_error", detail: "boom two" } });
+	assert.equal(failures.length, 2, "a new model_error task fires again");
+	emit({ run: {} });
+	emit({ runFailure: { taskId: "t3", reason: "aborted", detail: "halted" } });
+	assert.equal(failures.length, 2, "non-model_error failures never fire onFailure");
+	assert.match(tracker.failedMap()["1"] ?? "", /Stopped by you/, "the aborted failure still marks the chat failed");
+	emit({ runFailure: { reason: "model_error", detail: "no id one" } });
+	assert.equal(failures.length, 3, "a taskId-less model_error fires when the notice text changes");
+	emit({ runFailure: { reason: "model_error", detail: "no id one" } });
+	assert.equal(failures.length, 3, "the same taskId-less text does not re-fire");
+	emit({ runFailure: { reason: "model_error", detail: "no id two" } });
+	assert.equal(failures.length, 4, "changed taskId-less text fires again");
+	assert.deepEqual(failures.map((f) => [f.taskId, f.reason, f.detail]), [["t1", "model_error", "boom one"], ["t2", "model_error", "boom two"], [undefined, "model_error", "no id one"], [undefined, "model_error", "no id two"]]);
+	// Reviewer LOW: a taskId swap with identical notice text still logs (dedupe keys on taskId),
+	// and a later detail change under that same task does not re-fire.
+	emit({ runFailure: { taskId: "t9", reason: "model_error", detail: "no id two" } });
+	assert.equal(failures.length, 5, "a taskId swap with identical text fires (guard includes failedTaskId)");
+	emit({ runFailure: { taskId: "t9", reason: "model_error", detail: "no id three" } });
+	assert.equal(failures.length, 5, "same task, changed detail does not re-fire");
+	assert.match(tracker.failedMap()["1"] ?? "", /no id three/, "the changed detail still updates the failed marker");
+	assert.deepEqual(failures.map((f) => [f.taskId, f.reason, f.detail]), [["t1", "model_error", "boom one"], ["t2", "model_error", "boom two"], [undefined, "model_error", "no id one"], [undefined, "model_error", "no id two"], ["t9", "model_error", "no id two"]]);
+	// snapshotLive seed path: seeding from the snapshot never fires onFailure either.
+	const snapFailures: unknown[] = [];
+	const snapTracker = new WorkingTracker(
+		{
+			watchDoc: async () => undefined,
+			snapshotLive: async () => ({ runFailure: { taskId: "t-snap", reason: "model_error", detail: "snap boom" } }) as never,
+		},
+		() => {},
+		{ onFailure: (_id, failure) => snapFailures.push(failure) },
+	);
+	await snapTracker.refresh([4]);
+	assert.match(snapTracker.failedMap()["4"] ?? "", /snap boom/, "snapshot-seeded failure marks the chat failed");
+	assert.deepEqual(snapFailures, [], "snapshot seeding never fires onFailure");
+	await snapTracker.stopAll();
+	await tracker.stopAll();
+});
 test("WorkingTracker seeds failed from the initial live doc without firing onIdle (Card 4D)", async () => {
 	const idleIds: number[] = [];
 	const tracker = new WorkingTracker(

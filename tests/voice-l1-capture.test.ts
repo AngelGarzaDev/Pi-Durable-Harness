@@ -38,7 +38,7 @@ function makeCapture(opts: { createDetector?: unknown; detectorHook?: (s: Record
 	const appState: Record<string, unknown> = {
 		convoGen: 1, convoOn: false, convoPhase: "off", micStop: null, convoStarting: false,
 		sttPending: false, ws: { readyState: 1 }, pendingAutoText: "stale", replyEl: null,
-		ttsPending: false, ttsLate: false, discardNextClip: false,
+		ttsPending: false, ttsLate: false, discardNextClip: false, follow: false,
 	};
 	const convoBtn = { classList: { add: (_c: string) => {}, remove: (_c: string) => {} } };
 	const frames: Array<{ kind: number; turnId: number; payload: Uint8Array }> = [];
@@ -117,10 +117,12 @@ test("L1 hands-free: pre-roll flush, live frames, silence end, resume re-sends t
 	for (const f of h.frames.slice(17)) assert.ok(Math.abs(firstSample(f.payload) - pcm(0.2)) <= 1);
 	h.capture.handleTurnClosed({ type: "turn.closed", turnId: 99, chatId: 7 });
 	assert.equal(h.appState.convoPhase, "hearing", "a turn.closed for another turn is ignored");
+	assert.equal(h.appState.follow, false, "an ignored turn.closed does not force follow (VF2)");
 	hd.onSpeechEnd();
 	assert.deepEqual(h.turnEnds, ["silence", "silence"]);
 	h.capture.handleTurnClosed({ type: "turn.closed", turnId: 1, chatId: 7 });
 	assert.equal(h.appState.convoPhase, "thinking");
+	assert.equal(h.appState.follow, true, "a completed spoken turn re-sticks to the newest reply (VF2)");
 	assert.equal(h.armGrace, 1, "thinking arms the strand-recovery grace");
 	h.appState.discardNextClip = true; // as exitConversation sets for any micStop
 	h.stopMic();
@@ -151,6 +153,7 @@ test("L1 misfire: turn.end silence + listening, its turn.closed never forces thi
 	h.capture.handleTurnClosed({ type: "turn.closed", turnId: 2, chatId: 7 });
 	assert.equal(h.appState.convoPhase, "listening", "second misfire close stays listening");
 	assert.equal(h.armGrace, 0, "misfire closes never arm thinking recovery");
+	assert.equal(h.appState.follow, false, "discarded misfire closes never force follow (VF2)");
 	for (const f of h.frames.slice(16)) assert.ok(Math.abs(firstSample(f.payload) - pcm(0.3)) <= 1, "only the new pre-roll is flushed");
 	h.stopMic();
 });

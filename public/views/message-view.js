@@ -1,10 +1,11 @@
 // Above-composer notice durations and dedupe. Pure helper, so tests can load this file without a browser.
-// A failure notice lasts 60 seconds; a transient one lasts 15 seconds. The same notice re-sent on every
-// view keeps its original expiry, a dismissed or expired FAILURE notice stays dismissed until its
+// A transient notice lasts 15 seconds; a FAILURE notice never expires on a timer (Infinity, VF1) — it
+// stays until clicked away or replaced/cleared by a later view, so an error cannot vanish unread. The
+// same notice re-sent on every view keeps showing, a dismissed FAILURE notice stays dismissed until its
 // text changes (transients just hide), and an empty notice clears the shown notice and only that
 // conversation's dismissed memory (forgetDismissedFor), so other chats' dismissals survive.
 
-export const MESSAGE_MS = { transient: 15000, failure: 60000 };
+export const MESSAGE_MS = { transient: 15000, failure: Infinity };
 
 export function messageDuration(kind) {
 	return Object.hasOwn(MESSAGE_MS, kind) ? MESSAGE_MS[kind] : MESSAGE_MS.transient;

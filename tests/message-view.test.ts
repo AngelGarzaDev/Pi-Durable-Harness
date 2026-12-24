@@ -13,12 +13,12 @@ const appCss = readFileSync(join(root, "public/app.css"), "utf8");
 const serverTs = readFileSync(join(root, "src/server.ts"), "utf8");
 
 test("MESSAGE_MS durations are per kind", () => {
-	assert.deepEqual(MESSAGE_MS, { transient: 15000, failure: 60000 });
+	assert.deepEqual(MESSAGE_MS, { transient: 15000, failure: Infinity });
 });
 
 test("messageDuration uses the kind's duration and falls back to transient", () => {
 	assert.equal(messageDuration("transient"), 15000);
-	assert.equal(messageDuration("failure"), 60000);
+	assert.equal(messageDuration("failure"), Infinity);
 	assert.equal(messageDuration("unknown"), 15000);
 	assert.equal(messageDuration("toString"), 15000);
 	assert.equal(messageDuration(undefined), 15000);
@@ -80,17 +80,18 @@ test("message-view.js is pure: no document, window or setTimeout", () => {
 test("app.js imports the message view and feeds it failure, reauth and dismiss clicks", () => {
 	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
 	assert.ok(appJs.includes('from "./views/message-view.js"'), "app.js imports from ./message-view.js");
-	assert.ok(appJs.includes('showNotice(msg.notice, "failure", msg.conversationId)'), "view failures show for 60s");
+	assert.ok(appJs.includes('showNotice(msg.notice, "failure", msg.conversationId)'), "view failures stay until dismissed or replaced (VF1 sticky)");
 	assert.ok(appJs.includes('showNotice(errText + " Open Settings to unlock.", "transient")'), "reauth shows transiently");
 	assert.ok(appJs.includes('addEventListener("click", dismissNotice)'), "click dismisses the notice");
 	assert.ok(appJs.includes("messageDuration(kind)"), "showNotice arms its timer from messageDuration(kind)");
+	assert.ok(appJs.includes("Number.isFinite(noticeMs)"), "showNotice arms a timer only for finite durations; failures (Infinity) never expire (VF1)");
 });
 
 test("app.js suppress clears only a foreign failure and only failures are remembered as dismissed", () => {
 	assert.ok(appJs.includes('if (action === "keep") return;'), "keep is a no-op");
 	// PR7-3 flip: dismissedNoticeKeys declaration moved app.js -> state.js.
 	assert.ok(stateJs.includes("const dismissedNoticeKeys = new Set();"), "dismissed failures are remembered per key across chats (state.js)");
-	assert.ok(appJs.includes('if (kind === "failure") dismissedNoticeKeys.add(key);'), "expired failures stay dismissed");
+	assert.ok(appJs.includes('if (kind === "failure") dismissedNoticeKeys.add(key);'), "dismissed failures are remembered; failures never expire on a timer (VF1)");
 	assert.ok(appJs.includes('if (appState.shownNoticeKind === "failure") dismissedNoticeKeys.add(appState.shownNoticeKey);'), "dismissNotice remembers only failures");
 	assert.ok(appJs.includes("forgetDismissedFor(dismissedNoticeKeys, kind, conversationId)"), "an empty failure notice forgets only that conversation's dismissals");
 	assert.ok(appJs.includes("if (appState.shownNoticeKey === key)"), "expiry only clears the notice it armed");

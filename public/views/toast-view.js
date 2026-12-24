@@ -1,8 +1,10 @@
-// Toast messages (PR1-1): a short-lived, bottom-centre pill for transient notifications and
-// errors. Pure-ish helper driven through a tiny element surface (textContent/dataset/hidden),
-// so tests can load this file with a fake root and fake timers — no browser, no jsdom.
+// Toast messages (PR1-1): a bottom-centre pill for transient notifications and errors. Pure-ish
+// helper driven through a tiny element surface (textContent/dataset/hidden), so tests can load
+// this file with a fake root and fake timers — no browser, no jsdom. Info/ok/warn auto-hide;
+// error toasts never expire on a timer (Infinity, VF1) — the next show()/hide() replaces them,
+// so an error cannot vanish unread.
 
-export const TOAST_MS = { info: 4000, ok: 4000, warn: 8000, error: 10000 };
+export const TOAST_MS = { info: 4000, ok: 4000, warn: 8000, error: Infinity };
 
 const TONES = new Set(Object.keys(TOAST_MS));
 
@@ -48,10 +50,13 @@ export function createToastView(root, timers = { setTimeout: (fn, ms) => globalT
 		root.dataset.tone = message.tone;
 		root.hidden = false;
 		(message.tone === "error" ? alertEl : politeEl).textContent = message.text;
-		timer = timers.setTimeout(() => {
-			timer = null;
-			hide();
-		}, TOAST_MS[message.tone]);
+		const ms = TOAST_MS[message.tone];
+		if (Number.isFinite(ms)) {
+			timer = timers.setTimeout(() => {
+				timer = null;
+				hide();
+			}, ms);
+		}
 	}
 	return { show, hide };
 }

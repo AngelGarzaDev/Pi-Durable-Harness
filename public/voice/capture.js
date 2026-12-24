@@ -363,6 +363,7 @@ function handleTurnClosed(msg) {
 	const phase = appState.convoPhase;
 	if (appState.convoOn && (phase === "hearing" || phase === "waiting" || phase === "listening")) {
 		appState.convoPhase = "thinking";
+		appState.follow = true; // VF2: a completed spoken turn re-sticks to the newest reply (typed-send parity)
 		refreshConvoBtn();
 		armConvoThinkingGrace?.(); // strand recovery if no reply is ever spoken for this turn
 	}

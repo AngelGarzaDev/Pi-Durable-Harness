@@ -42,7 +42,7 @@ function fakeToastWithAnnouncers() {
 }
 
 test("TOAST_MS durations are per tone", () => {
-	assert.deepEqual(TOAST_MS, { info: 4000, ok: 4000, warn: 8000, error: 10000 });
+	assert.deepEqual(TOAST_MS, { info: 4000, ok: 4000, warn: 8000, error: Infinity });
 });
 
 test("normalizeMessage trims, keeps a known tone, and defaults unknown tones to info", () => {
@@ -82,8 +82,12 @@ test("per-tone durations are armed on show", () => {
 	for (const [tone, ms] of Object.entries(TOAST_MS)) {
 		const { calls, view } = fakeToast();
 		view.show("msg", tone);
-		assert.equal(calls.length, 1, tone);
-		assert.equal(calls[0].ms, ms, tone);
+		if (Number.isFinite(ms)) {
+			assert.equal(calls.length, 1, tone);
+			assert.equal(calls[0].ms, ms, tone);
+		} else {
+			assert.equal(calls.length, 0, String(tone) + " arms no timer (VF1 sticky)");
+		}
 	}
 });
 
@@ -99,7 +103,7 @@ test("a second show clears the first timer", () => {
 
 test("firing the callback hides and clears the text", () => {
 	const { root, calls, view } = fakeToast();
-	view.show("temporary", "error");
+	view.show("temporary", "warn");
 	calls[0].cb();
 	assert.equal(root.hidden, true);
 	assert.equal(root.textContent, "");
@@ -155,7 +159,7 @@ test("PR8-3 with opts, an error toast routes to alertEl while the pill carries t
 	assert.equal(root.textContent, "Boom");
 	assert.equal(root.dataset.tone, "error");
 	assert.equal(root.hidden, false);
-	assert.equal(calls[0].ms, TOAST_MS.error);
+	assert.equal(calls.length, 0, "error toasts arm no timer (VF1 sticky)");
 });
 
 test("PR8-3 with opts, ok and info toasts route to politeEl", () => {
@@ -183,7 +187,7 @@ test("PR8-3 with opts, hide clears the pill and BOTH announcers", () => {
 
 test("PR8-3 with opts, timer expiry clears the pill and both announcers", () => {
 	const { root, politeEl, alertEl, calls, view } = fakeToastWithAnnouncers();
-	view.show("Boom", "error");
+	view.show("Boom", "warn");
 	calls[0].cb();
 	assert.equal(root.hidden, true);
 	assert.equal(root.textContent, "");
@@ -225,17 +229,24 @@ test("default timers call the globals as globals (brand-checked fakes, no inject
 	try {
 		const root = { textContent: "", dataset: {} as Record<string, string>, hidden: true };
 		const view = createToastView(root, undefined);
-		view.show("Boom", "error");
+		view.show("Boom", "warn");
 		assert.equal(calls.length, 1);
-		assert.equal(calls[0].ms, TOAST_MS.error);
+		assert.equal(calls[0].ms, TOAST_MS.warn);
 		assert.equal(root.hidden, false);
 		assert.equal(root.textContent, "Boom");
 		calls[0].cb();
 		assert.equal(root.hidden, true);
 		assert.equal(root.textContent, "");
-		view.show("Again", "error");
+		view.show("Sticky", "error");
+		assert.equal(calls.length, 1, "error arms no timer (VF1 sticky)");
+		assert.equal(root.hidden, false);
+		assert.equal(root.textContent, "Sticky");
+		view.hide();
+		assert.equal(root.hidden, true);
+		assert.equal(root.textContent, "");
+		view.show("Again", "warn");
 		assert.equal(calls.length, 2);
-		assert.equal(calls[1].ms, TOAST_MS.error);
+		assert.equal(calls[1].ms, TOAST_MS.warn);
 		assert.equal(root.hidden, false);
 		view.hide();
 		assert.deepEqual(cleared, [calls[1].id]);

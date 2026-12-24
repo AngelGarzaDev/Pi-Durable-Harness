@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { failureNotice } from "../src/chats/notice.ts";
+import { failureNotice, MODEL_ERROR_KIND, modelErrorEntryData, modelErrorEntryCommand } from "../src/chats/notice.ts";
 
 test("no notice when the newest run has no failure", () => {
 	assert.equal(failureNotice(undefined), undefined);
@@ -33,4 +33,16 @@ test("a turn-limit check does not change other failure notices", () => {
 test("other reasons get a readable notice", () => {
 	assert.equal(failureNotice({ "pi.live": { runFailure: { reason: "aborted" } } }), "Stopped by you before an answer was finished.");
 	assert.match(failureNotice({ "pi.live": { runFailure: { reason: "faulted", detail: "boom" } } })!, /faulted: boom/);
+});
+test("modelErrorEntryData sanitizes, caps at 500 chars and omits empty fields (VF1)", () => {
+	assert.equal(MODEL_ERROR_KIND, "model-error");
+	assert.deepEqual(modelErrorEntryData({ reason: " model_error ", detail: "boom\u0001next", taskId: " t1 " }), { reason: "model_error", detail: "boom next", taskId: "t1" });
+	const capped = modelErrorEntryData({ reason: "model_error", detail: "x".repeat(600) });
+	assert.equal(typeof capped.detail, "string");
+	assert.equal((capped.detail as string).length, 500);
+	assert.deepEqual(modelErrorEntryData({ reason: 42, detail: "   ", taskId: "" }), { reason: "model_error" });
+	assert.equal((modelErrorEntryData({ reason: "r".repeat(100) }).reason as string).length, 80, "reason caps at 80 chars");
+	assert.equal((modelErrorEntryData({ reason: "model_error", taskId: "t".repeat(150) }).taskId as string).length, 100, "taskId caps at 100 chars");
+	assert.deepEqual(modelErrorEntryData({ detail: "only detail" }), { reason: "model_error", detail: "only detail" });
+	assert.deepEqual(modelErrorEntryCommand({ reason: "model_error", detail: "boom", taskId: "t1" }), { type: "write", entry: { kind: "model-error", data: { reason: "model_error", detail: "boom", taskId: "t1" } } }, "the durable-write command shape (built in notice.ts, not server.ts — protocol F3b)");
 });

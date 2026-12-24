@@ -13,6 +13,7 @@ const PILL_LABELS = new Map([
 	["answer-review", "Review"],
 	["keep-going-stop", "Keep going"],
 	["turn-limit-check", "Turn limit"],
+	["model-error", "Model error"],
 	["bc.fold", "Older history folded"],
 	["bc.unfold", "History unfolded"],
 ]);
@@ -78,6 +79,11 @@ export function pillFor(entry) {
 	}
 	if (entry?.kind === COMPACTION_KIND) {
 		return { kind: "fold", tone: "muted", text: foldBandText(entry), detail: typeof entry.data?.summary === "string" ? entry.data.summary : null };
+	}
+	if (entry?.kind === "model-error") {
+		const d = entry.data ?? {};
+		const detail = typeof d.detail === "string" && d.detail ? d.detail : typeof d.reason === "string" && d.reason ? d.reason : null;
+		return { kind: "event", tone: "fail", text: "Model error", detail };
 	}
 	if (typeof entry?.kind === "string" && !(Array.isArray(entry.model) && entry.model.length > 0)) {
 		return { kind: "event", tone: "muted", text: pillLabel(entry.kind), detail: null };

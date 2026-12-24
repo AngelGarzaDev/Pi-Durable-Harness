@@ -30,6 +30,10 @@ export type AttentionEntry = {
 };
 export type AttentionMap = Record<string, AttentionEntry>;
 
+// VF1: one NEW main-model failure (reason "model_error"), fired by the tracker only when its taskId
+// changes to a value not seen for that chat — never for the failure seeded at attach time.
+export type ModelFailureInfo = { taskId?: string; reason: string; detail?: string };
+
 function attentionFromLive(live: unknown): AttentionEntry {
 	const docs = { "pi.live": live } as Record<string, unknown>;
 	return {
@@ -46,7 +50,7 @@ function attentionSignature(entry: AttentionEntry): string {
 	return [...entry.questions.map((q) => `q:${q.key}`), ...entry.pushes.map((p) => `p:${p.key}`)].join("\n");
 }
 
-type Entry = { watch: DocumentWatch<LiveState> | undefined; label: string | null; attention: AttentionEntry; failed: string | undefined };
+type Entry = { watch: DocumentWatch<LiveState> | undefined; label: string | null; attention: AttentionEntry; failed: string | undefined; failedTaskId: string | undefined };
 
 // The newest run's failure notice for one live doc (Card 4D), via the same failureNotice the open
 // chat's view uses. A working (new) run clears any older failure: pi.live may still carry the old
@@ -56,17 +60,33 @@ function failedFromLive(live: unknown, label: string | null): string | undefined
 	return failureNotice({ "pi.live": live });
 }
 
+// The raw newest failure behind failedFromLive (VF1): same idle-only gate, carrying the run taskId
+// the durable-entry dedupe keys on. Undefined taskId means an older harness shape — callers then
+// dedupe on the notice text changing instead.
+function failureRawFromLive(live: unknown, label: string | null): ModelFailureInfo | undefined {
+	if (label !== null) return undefined;
+	const failure = (live as { runFailure?: { taskId?: unknown; reason?: unknown; detail?: unknown } } | undefined)?.runFailure;
+	if (!failure || typeof failure.reason !== "string") return undefined;
+	return {
+		taskId: typeof failure.taskId === "string" && failure.taskId ? failure.taskId : undefined,
+		reason: failure.reason,
+		detail: typeof failure.detail === "string" && failure.detail ? failure.detail : undefined,
+	};
+}
+
 export class WorkingTracker {
 	readonly #source: LiveSource;
 	readonly #onFlip: (working: Record<string, string>, attention: AttentionMap) => void;
 	readonly #onIdle: ((id: number) => void) | undefined;
+	readonly #onFailure: ((id: number, failure: ModelFailureInfo) => void) | undefined;
 	#entries = new Map<number, Entry>();
 	#tail: Promise<void> = Promise.resolve();
 
-	constructor(source: LiveSource, onFlip: (working: Record<string, string>, attention: AttentionMap) => void, options?: { onIdle?: (id: number) => void }) {
+	constructor(source: LiveSource, onFlip: (working: Record<string, string>, attention: AttentionMap) => void, options?: { onIdle?: (id: number) => void; onFailure?: (id: number, failure: ModelFailureInfo) => void }) {
 		this.#source = source;
 		this.#onFlip = onFlip;
 		this.#onIdle = options?.onIdle;
+		this.#onFailure = options?.onFailure;
 	}
 
 	/** The current working label for a chat, or null when idle/untracked. */
@@ -144,11 +164,11 @@ export class WorkingTracker {
 				live = undefined;
 			}
 			const label = workingLabelFromLive(live);
-			this.#entries.set(id, { watch: undefined, label, attention: attentionFromLive(live), failed: failedFromLive(live, label) });
+			this.#entries.set(id, { watch: undefined, label, attention: attentionFromLive(live), failed: failedFromLive(live, label), failedTaskId: failureRawFromLive(live, label)?.taskId });
 			return;
 		}
 		const seededLabel = workingLabelFromLive(watch.value);
-		const entry: Entry = { watch, label: seededLabel, attention: attentionFromLive(watch.value), failed: failedFromLive(watch.value, seededLabel) };
+		const entry: Entry = { watch, label: seededLabel, attention: attentionFromLive(watch.value), failed: failedFromLive(watch.value, seededLabel), failedTaskId: failureRawFromLive(watch.value, seededLabel)?.taskId };
 		this.#entries.set(id, entry);
 		watch.start(async (call) => {
 			if (call.kind !== "value") return;
@@ -162,16 +182,20 @@ export class WorkingTracker {
 		const wasWorking = entry.label !== null;
 		const wasAttention = attentionSignature(entry.attention);
 		const wasFailed = entry.failed;
+		const wasFailedTaskId = entry.failedTaskId;
 		entry.label = workingLabelFromLive(live);
 		entry.attention = attentionFromLive(live);
 		entry.failed = failedFromLive(live, entry.label);
+		const rawFailure = failureRawFromLive(live, entry.label);
+		entry.failedTaskId = rawFailure?.taskId;
 		// Label-only changes (tool name etc.) are stored silently; broadcast on working flips, on
 		// pending-attention key-set changes (a parked question appears while the run stays working),
 		// and on a new failure (message change) even while idle (Card 4D).
 		if (
 			(entry.label !== null) === wasWorking &&
 			attentionSignature(entry.attention) === wasAttention &&
-			entry.failed === wasFailed
+			entry.failed === wasFailed &&
+			entry.failedTaskId === wasFailedTaskId
 		)
 			return;
 		if (wasWorking && entry.label === null && this.#onIdle) {
@@ -179,6 +203,15 @@ export class WorkingTracker {
 				this.#onIdle(id);
 			} catch (error) {
 				console.error("working idle callback failed:", error);
+			}
+		}
+		// VF1: log each NEW model_error durably (server callback writes the entry). Deduped by taskId
+		// (or by notice-text change when no taskId is carried); #attach seeding never reaches here.
+		if (rawFailure?.reason === "model_error" && this.#onFailure && (rawFailure.taskId ? wasFailedTaskId !== rawFailure.taskId : wasFailed !== entry.failed)) {
+			try {
+				this.#onFailure(id, rawFailure);
+			} catch (error) {
+				console.error("working failure callback failed:", error);
 			}
 		}
 		try {
