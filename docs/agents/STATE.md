@@ -1,5 +1,13 @@
 # STATE
 
+## agent_b (2026-12-24) — MCP-KEEP in flight (branch agent/b-mcp-keep, claimed f016cc1 on origin/agent/shared-claims)
+
+- Current task: CACHE card MCP-KEEP (docs/agents/cards/CACHE.md lines 33-38; bug docs/bugs/mcp-restart-hides-tools.md, severity low). Build per card: mcp.ts stopOne(name, keepTools) skips the uninstall during a restart (startOne/startBuiltin pass true); uninstall live.extension in the catch blocks so a failed restart still removes the tools. Test-first in tests/mcp-restart.test.ts (startGate helper).
+- In flight: none yet — orienting in src/integrations/mcp.ts + tests/mcp-restart.test.ts next; independent reviewer will be sent after the impl commit, verdict recorded FIRST in NOTES.md.
+- How to run/test: in .worktrees/agent_b — targeted node --import tsx --test tests/mcp-restart.test.ts tests/mcp-http.test.ts tests/mcp-ws.test.ts tests/portal-mcp.test.ts; full npm test vs 22 known container baseline (2411 tests at CHILD-SETTINGS closeout). Typecheck CI-authoritative (no local tsc).
+- Known failures: none new (22 container-baseline fails only; several baseline fails are MCP/runner env tests).
+- Needs the user: nothing new. Standing: merges deploy nothing, owner redeploys by hand; prod 8787/8790 untouched; DOC-SIZES archive debt stands (unchecked PLAN item, not bundled).
+
 ## agent_b (2026-12-24) — CHILD-SETTINGS CLOSED (PR #654 merged e19345e0614a7c594b7874d97e04feec2befcec2, pinned 4e7a9e9377932922649245474209cc6b279cdec2, CI green; closeout in this PR)
 
 - Current task: CACHE card CHILD-SETTINGS (docs/agents/cards/CACHE.md lines 13-22; bug docs/bugs/settings-save-rewrites-subagents.md, severity high). Build per card: applyChat treats taskOwned/subagentParents chats as subagents (parent-id switch lookups, child:true), applySettings child branch re-applies only extensions selection + cwd, export selectionForChild. Test-first in new tests/child-settings.test.ts.

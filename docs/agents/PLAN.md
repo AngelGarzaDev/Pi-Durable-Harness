@@ -17,7 +17,7 @@ Cards in cards/CACHE.md. CACHE-LOG first; the other "Depends: nothing" cards can
 
 - [x] CACHE-LOG one log line per model answer with its cache use — Depends: nothing — cards/CACHE.md — MERGED PR #652 (merge ad97a018a13a90f5f93e9794bcc452560a1dd178, pinned d2a1f4a9ee43d0c0ff56af4000f74383164bcd02, CI test+compose-config success)
 - [x] CHILD-SETTINGS re-applying settings leaves a subagent's role alone — Depends: nothing — cards/CACHE.md — MERGED PR #654 (merge e19345e0614a7c594b7874d97e04feec2befcec2, pinned 4e7a9e9377932922649245474209cc6b279cdec2, CI test+compose-config success)
-- [ ] MCP-KEEP an MCP server's tools stay listed while it restarts — Depends: nothing — cards/CACHE.md
+- [ ] MCP-KEEP an MCP server's tools stay listed while it restarts — Depends: nothing — cards/CACHE.md [~] agent_b agent/b-mcp-keep
 - [ ] ANSWER-CAP long subagent answers reach the parent — Depends: nothing — cards/CACHE.md
 - [ ] RULES-RESTART a restart never drops AGENTS.md from a chat — Depends: CHILD-SETTINGS — cards/CACHE.md
 - [ ] NOTE-MARKER billion-context notes no longer defeat Claude's cache (Claude only) — Depends: nothing — cards/CACHE.md
