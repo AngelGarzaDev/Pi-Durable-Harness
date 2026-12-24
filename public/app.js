@@ -162,10 +162,10 @@ titleEl.addEventListener("click", () => {
 		const next = input.value.trim();
 		titleEl.textContent = current;
 		if (!next || next === current) return;
-		void wsRequester.request({ type: "chat.rename", conversationId: chatId, title: next }).then(() => { if (appState.openId === chatId) titleEl.textContent = next; }).catch(reportSaveError);
+		void wsRequester.request({ type: "chat.rename", conversationId: chatId, title: next }).then(() => { if (appState.openId === chatId && !titleEl.querySelector("input")) titleEl.textContent = next; }).catch(reportSaveError);
 	};
 	input.addEventListener("keydown", (e) => {
-		if (e.key === "Escape") cancel();
+		if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); cancel(); }
 		else if (e.key === "Enter") commit();
 	});
 	input.addEventListener("blur", commit);
