@@ -1,10 +1,10 @@
 # Bug: Billion-context notes take the Claude cache marker and defeat the cache
 
-- **Status:** fixed 2026-12-24 on branch agent/b-note-marker — verified by tests/cache-marker.test.ts (13 new tests) plus cache-marker + bc-* suites 147/147; full npm test 2430 = 2372 pass / 22 fail / 36 skipped exact baseline; PR number recorded at closeout
+- **Status:** fixed 2026-12-24 — merged in PR #660 (merge badafcbb81ce6f3d8a49e5ddb38201a3cb77d12b, pinned head a600fbfeb3a3939f6598f8321e4504041a1f01fd; CI test+compose-config success). Verified by tests/cache-marker.test.ts (13 new tests), cache-marker + bc-* suites 147/147, and full npm test 2430 = 2372/22/36 exact baseline.
 - **Reported:** 2026-12-24 by agent_b (CACHE card NOTE-MARKER checked at main 69ab368e on 2026-12-23, docs/agents/cards/CACHE.md)
 - **Severity:** medium — on Claude models the conversation is never read from cache while a fold, rule or nudge note is active (high cost impact, no correctness impact); default Muse/OpenAI requests are unaffected (Anthropic-format cache_control under other APIs, e.g. OpenRouter Claude completions, gets the same move).
 - **Area:** src/extensions/billion-context/nudge.ts (billionContextHooks.beforeRequest note injection); new src/extensions/billion-context/cache-marker.ts (moveCacheMarkerOffNotes); pi-ai cache_control placement
-- **Fixed in:** branch agent/b-note-marker
+- **Fixed in:** PR #660 (merge badafcbb81ce6f3d8a49e5ddb38201a3cb77d12b)
 
 ## Symptom
 
@@ -32,4 +32,4 @@ The note is the last user message in the provider body, so pi-ai stamps cache_co
 
 ## Resolution
 
-- 2026-12-24 — fixed on branch agent/b-note-marker (merged PR number recorded here at closeout). Independent reviewer verdict APPROVE-WITH-NOTES (recorded first in docs/agents/NOTES.md, 2026-12-24). Lead fixes: malformed-element guards in the helper (null/non-array target content and null message elements return undefined instead of throwing), test-fidelity repairs (targets no longer pre-marked; tool_result target, idempotent re-run, and malformed-element tests added), and Claude-only wording softened in nudge.ts, this file, and NOTES (Anthropic-format cache_control under other APIs, e.g. OpenRouter Claude completions, gets the same move; default Muse/OpenAI unchanged). Remaining reviewer INFO items accepted as recorded (thread-mode slicing unverified; delegate child without the BC extension out of scope). Full gate 2430 = 2372/22/36 exact baseline.
+- 2026-12-24 — merged in PR #660 (merge badafcbb81ce6f3d8a49e5ddb38201a3cb77d12b, pinned head a600fbfeb3a3939f6598f8321e4504041a1f01fd, CI test+compose-config success; merge and pinned head verified ancestors of origin/main; first CI run at b69ea39 failed typecheck on the card-verbatim helper under the ES2022 lib, fixed ES2022-safe in a600fbf). Independent reviewer verdict APPROVE-WITH-NOTES (recorded first in docs/agents/NOTES.md, 2026-12-24). Lead fixes: malformed-element guards in the helper (null/non-array target content and null message elements return undefined instead of throwing), test-fidelity repairs (targets no longer pre-marked; tool_result target, idempotent re-run, and malformed-element tests added), and Claude-only wording softened in nudge.ts, this file, and NOTES (Anthropic-format cache_control under other APIs, e.g. OpenRouter Claude completions, gets the same move; default Muse/OpenAI unchanged). Remaining reviewer INFO items accepted as recorded (thread-mode slicing unverified; delegate child without the BC extension out of scope). Full gate 2430 = 2372/22/36 exact baseline.
