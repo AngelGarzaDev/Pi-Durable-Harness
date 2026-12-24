@@ -174,15 +174,15 @@ test("the collapsed folder header shows one indicator per affected chat (FOLDER-
 	assert.doesNotMatch(app, /folder-working-dot/, "old per-chat pulsing dot class is gone from app.js");
 	assert.match(app, /dot\.className = activity\.kind === "attention" \? "folder-attention-dot" : "folder-working-spinner"/, "each affected chat gets its kind icon: attention dot or working spinner");
 	assert.match(app, /if \(isCollapsed && activityChats\.length\)/, "per-chat folder icons only render when the folder is collapsed");
-	assert.ok(app.indexOf("h.append(fname)") > -1 && app.indexOf("h.append(fname)") < app.indexOf("folder-attention-dot") && app.indexOf("folder-attention-dot") < app.indexOf("appState.lastGranted.includes"), "indicator renders right after the folder name, before the grant badge");
+	assert.ok(app.indexOf("h.append(fname)") > -1 && app.indexOf("h.append(fname)") < app.indexOf("folder-attention-dot") && app.indexOf("folder-attention-dot") < app.indexOf("h.title"), "indicator renders right after the folder name");
 	assert.doesNotMatch(app, /hasHiddenWorking/, "the old hidden-only single-dot gate stays gone");
 	const html = readFileSync(join(dir, "index.html"), "utf8");
 	const css = readFileSync(join(dir, "app.css"), "utf8");
 	assert.match(css, /@keyframes pdw-spin/, "spin keyframes exist");
 	assert.doesNotMatch(css, /button\.folder \.chat-title \{[^}]*flex: 1/, "the folder name never grows full-width (that pushed the dot to the right edge)");
 	assert.match(css, /#chats button\.folder \.chat-title \{[^}]*flex: 0 1 auto/, "the folder name keeps its natural width so the indicator sits next to it, still truncating when long");
-	assert.match(css, /#chats \.grant-badge \{[^}]*margin-left: \.3rem/, "the GitHub badge sits right after the folder name/dot");
-	assert.doesNotMatch(css, /#chats \.grant-badge \{[^}]*margin-left: auto/, "the badge is no longer pushed to the right edge");
+	assert.doesNotMatch(css, /grant-badge/, "the GitHub badge styles are gone from the folder row (GH-TAG-REMOVE)");
+	assert.doesNotMatch(app, /grant-badge/, "no GitHub grant badge renders on the folder row (GH-TAG-REMOVE)");
 	assert.match(css, /\.folder-working-spinner \{[^}]*margin-left: \.45rem/, "the activity spinner keeps its place right after the folder name");
 	assert.match(css, /\.folder-attention-dot \{[^}]*margin-left: \.45rem/, "the activity dot keeps its place right after the folder name");
 	assert.match(css, /@keyframes pdw-pulse/, "pulse keyframes exist");

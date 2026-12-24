@@ -2,13 +2,15 @@
 // call-site order (bootstrapPreHarness before openHarness, whose closures capture pre only).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { pruneChatMapsFor } from "../src/bootstrap.ts";
 import { ConversationIndex } from "../src/chats/conversation-index.ts";
 import type { OpenedAppContext } from "../src/app-context.ts";
+import { loadChatOrder } from "../src/folders/chat-order.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const bootstrap = readFileSync(join(root, "src", "bootstrap.ts"), "utf8");
@@ -89,6 +91,29 @@ test("F5-2: pruneChatMapsFor with a fake ctx prunes every per-chat map, tombston
 	assert.deepEqual([...savedKinds].sort(), ["chatActivity", "chatFolders", "chatInstructions", "subagentParents", "titles", "voiceChats"], "every changed kind saved through the backend");
 	pruneChatMapsFor(ctx, new Set());
 	assert.deepEqual(forgotten, ["7"], "empty delete set is a no-op");
+});
+
+test("CHAT-REORDER: pruneChatMapsFor drops deleted ids from every chatOrder list, deletes emptied folder keys, and persists", () => {
+	const dataDir = mkdtempSync(join(tmpdir(), "pdw-bootstrap-chat-order-"));
+	const index = new ConversationIndex();
+	index.add({ id: 7, parentId: null, taskOwned: false });
+	index.add({ id: 8, parentId: null, taskOwned: false });
+	const ctx = {
+		config: { dataDir },
+		backend: { replaceKind: () => {} },
+		conversationIndex: index,
+		chatState: { forget: () => {} },
+		chatActivity: {},
+		subagentParents: {},
+		titles: {},
+		chatInstructions: {},
+		chatFolders: { "7": "work", "8": "work" },
+		voiceChats: {},
+		chatOrder: { work: [7, 8], notes: [7] },
+	} as unknown as OpenedAppContext;
+	pruneChatMapsFor(ctx, new Set(["7"]));
+	assert.deepEqual(ctx.chatOrder, { work: [8] }, "deleted id dropped from work; notes list emptied so its key is deleted");
+	assert.deepEqual(loadChatOrder(dataDir), { work: [8] }, "pruned order persisted to chat-order.json");
 });
 
 test("PR2-1 (F5-3): ctx.runtime is assembled after the registry and before listen; shutdown reads ctx.runtime", () => {

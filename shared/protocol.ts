@@ -62,6 +62,8 @@ export type ClientMessage =
 	| { type: "folder.move"; folder: string; dir: number } & RequestMeta
 	// Full folder order after a drag (sidebar). The saved list is the order shown; folders not listed keep newest-first after it.
 	| { type: "folder.order"; folders: string[] } & RequestMeta
+	// Full root-chat order within one folder after a drag (sidebar, PLAN CHAT-REORDER). Born canonical, no legacy alias. Forks are not listed (they follow their parent); the main chat is never listed (it stays last).
+	| { type: "chat.order"; folder: string; chats: number[] } & RequestMeta
 	| { type: "workspace.agents-get"; folder: string } & RequestMeta
 	| { type: "workspace.agents-save"; folder: string; text: string } & RequestMeta
 	// Delete one workspace folder: its files on the runner, its chats hidden, its saved settings dropped. Needs re-auth.
@@ -186,7 +188,7 @@ export type ServerMessage =
 	| { type: "result"; ok: boolean; error?: string; kind?: "answer" | "push" | "delegate-cancel" | "api-key"; taskId?: number; key?: string; conversationId?: number; reauth?: true; restoreText?: string; requestId?: string }
 	| { type: "open"; conversationId: number; title: string; instructions: string; modelInstructions: string; folder: string; folderNotice: string | null; pushAllow: boolean; subagent: { role: string; parentId: string } | null }
 	| { type: "settings"; settings: unknown; models: unknown; contextWindow: number; gitRemoteUrl: string; githubRepos: { repo: string; secret: string }[]; ttsUrl: string; sttUrl: string; ttsEmotion: string; search: { provider: string; baseUrl: string | null; providers: { id: string; label: string; hasKey: boolean; needsKey: boolean; customUrl: boolean }[] }; version: string; gitSha: string; customProviders?: { id: string; name?: string; baseUrl: string; models: string[]; contextWindow?: number; maxTokens?: number; hasKey: boolean }[] }
-	| { type: "chats"; chats: unknown; granted: string[]; pinned: string[]; mainId: number; attention: unknown }
+	| { type: "chats"; chats: unknown; granted: string[]; pinned: string[]; chatOrder: Record<string, number[]>; mainId: number; attention: unknown }
 	| { type: "chats-working"; working: Record<string, string>; attention: unknown; failed: Record<string, string> }
 	| { type: "schedules"; schedules: unknown }
 	| { type: "workspace"; folder: string; chats: number; config: unknown; effective: { provider: string; modelId: string; contextLimit: number; maxTurns: number }; warning: string | null; voiceTools: boolean; scope: string; internet: boolean; mcp: unknown }

@@ -19,6 +19,7 @@ import type { WebSocket, WebSocketServer } from "ws";
 import type { BillionContextSettings } from "./extensions/billion-context/settings.js";
 import type { ChatActivity } from "./chats/chat-activity.js";
 import type { ChatFolders } from "./folders/chat-folder.js";
+import type { ChatOrder } from "./folders/chat-order.js";
 import type { ChatInstructions } from "./chats/chat-instructions.js";
 import type { ChatModelSettings } from "./chats/chat-model.js";
 import type { ChatStateBackend } from "./chats/chat-state-db.js";
@@ -78,6 +79,7 @@ export interface OpenedAppContext {
 	schedules: ScheduleRecord[];
 	voiceChats: Record<string, string>;
 	folderPins: string[];
+	chatOrder: ChatOrder;
 	pendingFolderNotice: string | undefined;
 	// Server-constructed (folderRules) and server portal store (distinct from the harness-internal one).
 	portalStore: PortalStore;

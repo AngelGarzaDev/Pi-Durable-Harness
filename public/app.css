@@ -254,6 +254,10 @@ dialog textarea:focus { outline: none; border-color: var(--accent); box-shadow: 
 #chats .folder-row.dragging { opacity: .45; }
 #chats .folder-row.drop-target { box-shadow: inset 0 2px 0 var(--text); }
 #chats .folder-row:active { cursor: grabbing; }
+#chats .chat-row[draggable="true"] { cursor: grab; }
+#chats .chat-row[draggable="true"]:active { cursor: grabbing; }
+#chats .chat-row.dragging { opacity: .45; }
+#chats .chat-row.drop-target { box-shadow: inset 0 2px 0 var(--text); }
 /* Both .folder-plus row buttons are always visible: the New chat plus (restored to the
    row 2026-12-19, out of the Folder actions menu) and the Folder actions button. The
    gear/pin row buttons and their hover-hide rules were removed 2026-12-18 (those actions
@@ -261,8 +265,6 @@ dialog textarea:focus { outline: none; border-color: var(--accent); box-shadow: 
 #chats button.folder-plus:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
 #chats button.folder:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
 #chats button.chat.in-folder { padding-left: 1.25rem; }
-#chats .grant-badge { flex: 0 0 auto; font-size: var(--fs-xs); opacity: .75; border: 1px solid currentColor; border-radius: var(--r-2xs); padding: 0 .25rem; margin-left: .3rem; }
-/* margin-left:.3rem sits the GitHub badge right after the folder name/activity dot, not at the button's right edge */
 #chats button.chat.child { padding-left: 1.5rem; font-size: var(--fs-md); color: var(--muted); }
 #chats .chat-row { display: flex; align-items: center; gap: .1rem; }
 /* the title sizes to its text, so the × sits right after the text, not at the row edge */

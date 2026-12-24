@@ -256,6 +256,7 @@ export const appState = {
 	lastChats: [],
 	lastGranted: [],
 	lastPinned: [],
+	lastChatOrder: {},
 	workingById: {},
 	attentionById: {},
 	failedById: {},

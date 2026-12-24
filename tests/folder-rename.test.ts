@@ -18,6 +18,7 @@ test("plan: chats repoint to the new name and every keyed setting follows", () =
 		folderPins: ["other", "notes"],
 		grants: { notes: ["github_repo_token"], other: [] },
 		voiceChats: { notes: "2", other: "3" },
+		chatOrder: { notes: [2, 1], other: [3] },
 	});
 	assert.deepEqual(plan.chatIds, ["1", "2"]);
 	assert.deepEqual(plan.chatFolders, { "1": "journal", "2": "journal", "3": "other", "4": "" });
@@ -25,6 +26,7 @@ test("plan: chats repoint to the new name and every keyed setting follows", () =
 	assert.deepEqual(plan.folderPins, ["other", "journal"], "the pin keeps its place under the new name");
 	assert.deepEqual(plan.grants, { journal: ["github_repo_token"], other: [] });
 	assert.deepEqual(plan.voiceChats, { journal: "2", other: "3" });
+	assert.deepEqual(plan.chatOrder, { journal: [2, 1], other: [3] }, "the manual chat order follows the rename (PLAN CHAT-REORDER)");
 	// The inputs are not mutated.
 	assert.deepEqual(chatFolders, { "1": "notes", "2": "notes", "3": "other", "4": "" });
 });
@@ -38,11 +40,13 @@ test("plan: a folder with no saved settings gains none under the new name", () =
 		folderPins: [],
 		grants: {},
 		voiceChats: {},
+		chatOrder: {},
 	});
 	assert.deepEqual(plan.chatFolders, { "1": "journal" });
 	assert.deepEqual(plan.workspaceConfigs, {});
 	assert.deepEqual(plan.grants, {});
 	assert.deepEqual(plan.voiceChats, {});
+	assert.deepEqual(plan.chatOrder, {});
 });
 
 test("runner rename: moves the folder with its files; the old name is gone", () => {

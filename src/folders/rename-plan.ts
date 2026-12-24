@@ -2,6 +2,7 @@
 // server. The server moves the files on the runner first; only a success reaches this rewrite, so a runner
 // refusal changes nothing. Chats keep their ids, history and grants — only the folder key they point at changes.
 import type { ChatFolders } from "./chat-folder.js";
+import type { ChatOrder } from "./chat-order.js";
 import type { WorkspaceConfigs } from "./workspace-config.js";
 import type { SecretGrants } from "../secrets/secret-grants.js";
 
@@ -14,6 +15,7 @@ export type FolderRenamePlan = {
 	folderPins: string[];
 	grants: SecretGrants;
 	voiceChats: Record<string, string>;
+	chatOrder: ChatOrder;
 };
 
 export function planFolderRename(args: {
@@ -24,6 +26,7 @@ export function planFolderRename(args: {
 	folderPins: string[];
 	grants: SecretGrants;
 	voiceChats: Record<string, string>;
+	chatOrder: ChatOrder;
 }): FolderRenamePlan {
 	const { folder, newFolder } = args;
 	const chatFolders: ChatFolders = {};
@@ -51,6 +54,11 @@ export function planFolderRename(args: {
 		voiceChats[newFolder] = voiceChats[folder]!;
 		delete voiceChats[folder];
 	}
+	const chatOrder: ChatOrder = { ...args.chatOrder };
+	if (Object.hasOwn(chatOrder, folder)) {
+		chatOrder[newFolder] = chatOrder[folder]!;
+		delete chatOrder[folder];
+	}
 	return {
 		folder,
 		newFolder,
@@ -61,5 +69,6 @@ export function planFolderRename(args: {
 		folderPins: args.folderPins.map((f) => (f === folder ? newFolder : f)),
 		grants,
 		voiceChats,
+		chatOrder,
 	};
 }
