@@ -303,3 +303,23 @@ test("git bundle: directory bundles a nested repo over the root tip; bad directo
 	mk(join(repo, "plaindir"), { recursive: true });
 	assert.equal((await ask({ branch: "main", folder: "dirrepo", directory: "plaindir" })).status, 422, "a subdir without .git is refused, no parent fallback");
 });
+
+test("listDir lists a scoped folder over HTTP, hides dotfiles and refuses sibling folders (FOLDER-FILES)", async () => {
+	mkdirSync(join(workspace, "ffolder", "sub"), { recursive: true });
+	writeFileSync(join(workspace, "ffolder", "a.txt"), "a");
+	writeFileSync(join(workspace, "ffolder", ".hidden"), "h");
+	mkdirSync(join(workspace, "fother"), { recursive: true });
+	writeFileSync(join(workspace, "fother", "secret.txt"), "sibling-secret");
+	const scoped = async (path: string) => {
+		const res = await fetch(BASE + "/v1/call", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN, "x-confine": JSON.stringify({ folder: "ffolder", orchestrator: false }) }, body: JSON.stringify({ method: "listDir", args: [path] }) });
+		return (await res.json()) as { ok: boolean; value?: { name: string; kind: string }[]; error?: { code: string } };
+	};
+	const mine = await scoped("/workspace/ffolder");
+	assert.equal(mine.ok, true, JSON.stringify(mine));
+	assert.deepEqual(mine.value?.map((e) => e.name), ["sub", "a.txt"]);
+	const sibling = await scoped("/workspace/fother");
+	assert.equal(sibling.ok, false, JSON.stringify(sibling));
+	assert.equal(sibling.error?.code, "permission_denied");
+	const whole = await (await call({ method: "listDir", args: ["/workspace/ffolder"] })).json() as { ok: boolean; value?: unknown[] };
+	assert.equal(whole.ok, true, JSON.stringify(whole));
+});

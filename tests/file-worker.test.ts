@@ -194,3 +194,61 @@ test("worker deletes and the client refuses when bwrap is unavailable", { skip: 
 	configureFileWorkers({ bwrap: "bwrap", root, available: false });
 	await assert.rejects(callFileWorker(bind, "call", { method: "exists", args: ["/workspace"] }), (e: any) => e?.code === "sandbox_unavailable");
 });
+
+test("worker listDir lists visible entries sorted dirs first and hides dotfiles (FOLDER-FILES)", { skip: SKIP_SANDBOX }, async (t) => {
+	const { root, bind } = setup(t);
+	mkdirSync(join(root, "sub"), { recursive: true });
+	writeFileSync(join(root, "b.txt"), "bb");
+	writeFileSync(join(root, "a.txt"), "a");
+	writeFileSync(join(root, ".hidden"), "h");
+	mkdirSync(join(root, ".staging"), { recursive: true });
+	writeFileSync(join(root, "sub", "inner.txt"), "i");
+	const listed = await call(bind, "listDir", ["/workspace"]);
+	assert.equal(listed.ok, true, JSON.stringify(listed));
+	assert.deepEqual(listed.value.map((e: any) => e.name), ["sub", "a.txt", "b.txt"]);
+	assert.deepEqual(listed.value.map((e: any) => e.kind), ["directory", "file", "file"]);
+	assert.equal(listed.value[1].size, 1);
+	assert.equal(typeof listed.value[0].mtimeMs, "number");
+	const sub = await call(bind, "listDir", ["/workspace/sub"]);
+	assert.deepEqual(sub.value.map((e: any) => e.name), ["inner.txt"]);
+	const missing = await call(bind, "listDir", ["/workspace/nope"]);
+	assert.equal(missing.ok, false, JSON.stringify(missing));
+	assert.equal(missing.error.code, "not_found");
+	const file = await call(bind, "listDir", ["/workspace/a.txt"]);
+	assert.equal(file.ok, false, JSON.stringify(file));
+	assert.equal(file.error.code, "not_directory");
+});
+
+test("worker listDir refuses a symlinked directory and lists symlink entries inertly (FOLDER-FILES)", { skip: SKIP_SANDBOX }, async (t) => {
+	const { root, bind } = setup(t);
+	const outside = mkdtempSync(join(tmpdir(), "pdw-worker-out-"));
+	t.after(() => rmSync(outside, { recursive: true, force: true }));
+	writeFileSync(join(outside, "secret.txt"), "outside-secret");
+	mkdirSync(join(root, "real"), { recursive: true });
+	symlinkSync(join(outside, "secret.txt"), join(root, "link.txt"));
+	symlinkSync(outside, join(root, "escape"), "dir");
+	const listed = await call(bind, "listDir", ["/workspace"]);
+	assert.equal(listed.ok, true, JSON.stringify(listed));
+	const byName: Record<string, string> = {};
+	for (const e of listed.value) byName[e.name] = e.kind;
+	assert.equal(byName["link.txt"], "symlink");
+	assert.equal(byName["escape"], "symlink");
+	assert.equal(byName["real"], "directory");
+	const through = await call(bind, "listDir", ["/workspace/escape"]);
+	assert.equal(through.ok, false, JSON.stringify(through));
+	assert.equal(through.error.code, "permission_denied");
+});
+
+test("worker readerOpen with noFollow refuses symlinked components (FOLDER-FILES)", { skip: SKIP_SANDBOX }, async (t) => {
+	const { root, bind } = setup(t);
+	const outside = mkdtempSync(join(tmpdir(), "pdw-worker-out-"));
+	t.after(() => rmSync(outside, { recursive: true, force: true }));
+	writeFileSync(join(outside, "secret.txt"), "outside-secret");
+	symlinkSync(join(outside, "secret.txt"), join(root, "link.txt"));
+	symlinkSync(outside, join(root, "escape"), "dir");
+	const direct = await callFileWorker(bind, "readerOpen", { path: "/workspace/link.txt", options: { noFollow: true } });
+	assert.equal(direct.ok, false, JSON.stringify(direct));
+	const through = await callFileWorker(bind, "readerOpen", { path: "/workspace/escape/secret.txt", options: { noFollow: true } });
+	assert.equal(through.ok, false, JSON.stringify(through));
+	assert.equal(through.error.code, "permission_denied");
+});

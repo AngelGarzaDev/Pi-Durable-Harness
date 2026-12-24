@@ -74,6 +74,9 @@ export class RemoteExecutionEnv implements ExecutionEnv {
 	exists(path: string, context: Context) { return this.call<boolean>("exists", [path], context); }
 	fileInfo(path: string, context: Context) { return this.call<FileInfo>("fileInfo", [path], context); }
 	readTextFile(path: string, context: Context) { return this.call<string>("readTextFile", [path], context); }
+	// The runner listDir applies the folder-browser policy (dotfiles hidden, 1000-entry cap,
+	// symlinked directories refused); coding tools do not call listDir today.
+	listDir(path: string, context: Context) { return this.call<FileInfo[]>("listDir", [path], context); }
 	writeFile(path: string, content: string | Uint8Array, context: Context) {
 		return this.call<void>("writeFile", [path, content], context);
 	}
@@ -142,7 +145,7 @@ export class RemoteExecutionEnv implements ExecutionEnv {
 	truncateFile = notSupported("truncateFile");
 	flushFile = notSupported("flushFile");
 	renameFile = notSupported("renameFile");
-	listDir = notSupported("listDir");
+	// listDir is implemented above (FOLDER-FILES folder browser).
 	openDirReader = notSupported("openDirReader");
 	watch = notSupported("watch");
 	createDir = notSupported("createDir");
