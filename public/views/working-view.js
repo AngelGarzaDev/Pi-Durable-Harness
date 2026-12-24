@@ -89,15 +89,20 @@ export function folderActivityState(groupChats, workingById, attentionById) {
 // failedLabelFor; anything unusable is null (no unread marker).
 export function unreadLabelFor(unreadById, id) {
 	if (!unreadById || typeof unreadById !== "object" || id === undefined || id === null) return null;
-	const value = unreadById instanceof Map ? (unreadById.get(id) ?? unreadById.get(String(id))) : unreadById[String(id)] ?? unreadById[id];
-	return value ? "Unread" : null;
+	if (unreadById instanceof Map) {
+		const value = unreadById.get(id) ?? unreadById.get(String(id));
+		return value ? "Unread" : null;
+	}
+	const key = Object.prototype.hasOwnProperty.call(unreadById, String(id)) ? String(id) : id;
+	if (!Object.prototype.hasOwnProperty.call(unreadById, key)) return null;
+	return unreadById[key] ? "Unread" : null;
 }
 
 // FOLDER-ACTIVITY (owner 2026-12-24): one entry PER affected chat in a folder group, in group
 // order: {chat, kind, label} with kind "attention" when the chat waits on the user, else
 // "working" when it is working, else "unread" when the chat has an unread flag (FOLDER-UNREAD). Per-chat precedence mirrors the chat rows (a parked chat is
 // usually still labelled working, but shows its attention marker); unlike folderActivityState
-// the precedence is per chat, never folder-wide. [chat, isChild] pairs or plain chats.
+// the precedence is per chat, never folder-wide. [chat, isChild] pairs or plain chats. Failed chats are deliberately NOT aggregated here yet (pre-existing omission extended knowingly: a failed+unread chat reads Unread on the collapsed row until expanded). The unread tier also relies on the caller invariant that the open chat flag is cleared on open (app.js) and flip-marking excludes the open chat, mirroring the chat rows open-chat exclusion.
 export function folderActivityChats(groupChats, workingById, attentionById, unreadById) {
 	if (!Array.isArray(groupChats)) return [];
 	const out = [];

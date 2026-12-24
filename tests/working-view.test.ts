@@ -171,6 +171,9 @@ test("folderActivityChats lists one entry per affected chat: per-chat attention 
 	const busyUnread = folderActivityChats(group.chats, workingById, attentionById, { "2": true, "3": true });
 	assert.deepEqual(busyUnread.map((e) => e.kind), ["attention", "working"], "per-chat attention/working beat unread, mirroring the chat rows");
 	assert.deepEqual(folderActivityChats(group.chats, {}, {}, new Map([[4, true]])).map((e) => e.chat.id), [4], "Map unreadById tolerated");
+	assert.deepEqual(folderActivityChats(group.chats, {}, {}, new Map([["4", true]])).map((e) => e.chat.id), [4], "string-keyed Map unreadById tolerated");
+	assert.deepEqual(folderActivityChats(group.chats, {}, {}, { "4": false }), [], "a false unread flag never shows");
+	assert.deepEqual(folderActivityChats([{ id: 9, title: "Solo" }], {}, {}, { "9": true }).map((e) => e.chat.id), [9], "plain chat objects can be unread");
 	assert.deepEqual(folderActivityChats(group.chats, {}, {}, null), [], "null unreadById tolerated");
 	assert.deepEqual(folderActivityChats([{ id: 9, title: "Solo" }], { "9": "Working\u2026" }, {}).map((e) => e.chat.id), [9], "plain chat objects tolerated");
 });
@@ -183,7 +186,7 @@ test("the collapsed folder header shows one indicator per affected chat (FOLDER-
 	assert.doesNotMatch(app, /group\.chats\.filter\(\(c\) => workingLabelFor\(appState.workingById, c\.id\)\)/, "the old filter read .id off [chat, child] pairs and never matched");
 	assert.match(app, /for \(const activity of activityChats\)/, "one icon per affected chat (owner 2026-12-24, supersedes the FSPIN1 single icon)");
 	assert.doesNotMatch(app, /folder-working-dot/, "old per-chat pulsing dot class is gone from app.js");
-	assert.match(app, /dot\.className = activity\.kind === "attention" \? "folder-attention-dot" : activity\.kind === "working" \? "folder-working-spinner" : "folder-unread-dot"/, "each affected chat gets its kind icon: attention dot or working spinner");
+	assert.match(app, /dot\.className = activity\.kind === "attention" \? "folder-attention-dot" : activity\.kind === "working" \? "folder-working-spinner" : "folder-unread-dot"/, "each affected chat gets its kind icon: attention dot, working spinner, or unread dot");
 	assert.match(app, /if \(isCollapsed && activityChats\.length\)/, "per-chat folder icons only render when the folder is collapsed");
 	assert.ok(app.indexOf("h.append(fname)") > -1 && app.indexOf("h.append(fname)") < app.indexOf("folder-attention-dot") && app.indexOf("folder-attention-dot") < app.indexOf("h.title"), "indicator renders right after the folder name");
 	assert.doesNotMatch(app, /hasHiddenWorking/, "the old hidden-only single-dot gate stays gone");
@@ -196,6 +199,7 @@ test("the collapsed folder header shows one indicator per affected chat (FOLDER-
 	assert.doesNotMatch(app, /grant-badge/, "no GitHub grant badge renders on the folder row (GH-TAG-REMOVE)");
 	assert.match(css, /\.folder-working-spinner \{[^}]*margin-left: \.45rem/, "the activity spinner keeps its place right after the folder name");
 	assert.match(css, /\.folder-attention-dot \{[^}]*margin-left: \.45rem/, "the activity dot keeps its place right after the folder name");
+	assert.match(css, /\.folder-unread-dot \{[^}]*background: var\(--accent\)/, "folder unread dot uses the accent colour like the chat unread dot");
 	assert.match(css, /@keyframes pdw-pulse/, "pulse keyframes exist");
 	assert.doesNotMatch(css, /\.folder-working-dot/, "old folder dot CSS removed");
 	assert.match(css, /\.folder-working-spinner \{[^}]*animation: pdw-spin/, "folder spinner spins");
