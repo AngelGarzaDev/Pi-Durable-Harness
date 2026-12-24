@@ -87,5 +87,5 @@ test("WA-6: needs-you dock tags, queued tag, spoken/steer kind tags (statics)", 
 	const css = readFileSync(join(root, "public", "app.css"), "utf8");
 	assert.match(css, /\.card-push\.needs-you, \.card-question\.needs-you \{ border-color: var\(--k-attn\);/, "dock cards use the orange needs-you border");
 	assert.match(css, /\.card-queued\.kind-you \{ border-left: 3px solid var\(--k-you\); \}/, "queued cards keep the You style");
-	assert.match(css, /\.entry > \.kind-steer \{ outline: 1px dashed var\(--k-steer\);/, "steered rows are outlined");
+	assert.doesNotMatch(css, /\.entry > \.kind-steer \{ outline:/, "steered rows have no dashed outline (owner: removed)");
 });
