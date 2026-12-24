@@ -2,7 +2,7 @@
 
 ## agent_b (2026-12-24) — STEER-OUTLINE in flight: remove dashed outline from steered boxes (branch agent/b-steer-outline, claimed bc31b0e)
 - Done: owner bug report received verbatim (steer box outline made of broken/checkered lines, inconsistent with theme, remove it). Located public/app.css:598 `.entry > .kind-steer { outline: 1px dashed var(--k-steer); outline-offset: 2px; }`; inner solid body border at :465 kept by design. Claim bc31b0e confirmed on origin/agent/shared-claims (agent_c VOICE-MODE-FIXES line coexists). Branch agent/b-steer-outline from origin/main 2b9155f.
-- Next: docs commit (this), rule-10 NOTES archive separate commit (NOTES 109041 over 100000 target), impl (remove css rule + update tests/kind-tags.test.ts:90 pin to assert absence), targeted+full gate vs 23/39, reviewer recorded first in NOTES, push/PR/CI pinned/merge, closeout tick, release claim.
+- Next: reviewer APPROVE-WITH-NOTES recorded first (see fixes commit: archive-record wording corrected, kind-tags absence regex broadened, LOW-1 format-only residual accepted); fetch/merge-update if main moved, push, PR, pinned CI, merge, closeout tick, release claim bc31b0e.
 - How to run: targeted node --import tsx --test tests/kind-tags.test.ts tests/align-fix.test.ts; full npm test vs 23/39 (timeout900000 redirect fullgate.txt grep rm); typecheck CI-authoritative ES2022-safe.
 - Known failures: container baseline 23/39 only.
 - Needs the user: hand redeploy after merge for the outline removal to appear (merges deploy nothing). Standing owed unchanged: EVERYTHING-OPEN/NOTE-MARKER/FOLDER-FILES visual checks, L1/B1 device QA, U1 live legs or waiver, BC-P2 four specs.
