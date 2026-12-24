@@ -165,7 +165,7 @@ User request: when sending a task, scroll so the user message is at the top of t
 - Build: independent reviewer on full diff (record FIRST in NOTES), commit named files, PR, CI green, pinned merge, closeout STATE/NOTES. Claim released at closeout; PI-ROAM-BENCH claim d216afa stays (pilot still blocked on owner model inputs).
 - Acceptance: merged to main with CI green at pinned sha.
 
-## ASK-BOX-THEME — restyle ask_user question/answer boxes to theme [~] agent_a agent/a-ask-box-theme
+## ASK-BOX-THEME — restyle ask_user question/answer boxes to theme [x] agent_a agent/a-ask-box-theme
 
 User request: when the agent asks a question and the user responds, those boxes are ugly and not consistent with the rest of the theme. Correct that.
 
