@@ -473,10 +473,42 @@ export function dropUnpairedToolResults(messages: readonly Message[]): Message[]
 // Stall rescue (TOOL-LOSS, docs/bugs/enforcement-strands-chat-without-fold-attempt.md): the fallback
 // also fires after 2*GRACE restricted requests regardless of attempts (stopped at 4*), so a chat
 // that stops folding (0, 1 or 2 attempts — attempts are monotonic) is not stranded restricted forever.
+// Release (TOOL-LOSS Card 2): a stopped chat whose compaction failed repeatedly or came back too
+// small releases (unrestricted) instead of locking forever; the registry suppression latch (Card 3)
+// keeps it from instantly re-triggering until the ratio falls below ENFORCE_AT.
 export type EnforceFallbackDetail = { ratio: number; limit: number; attempts: number; estTokens: number; stopped: boolean };
-export type EnforceOptions = { onEnforceFallback?: (conversationId: number, context: Context, detail: EnforceFallbackDetail) => Promise<boolean> | boolean | void };
-export type EnforceState = { triggerRatio: number; triggerEntryCount: number; fallbackRequested: boolean; stopped: boolean; restrictedRequests?: number };
-export type EnforceEvaluation = { next: EnforceState | undefined; restricted: boolean; triggerFallback: boolean; justTriggered: boolean; cleared: boolean; stoppedNow: boolean };
+export type EnforceOptions = { onEnforceFallback?: (conversationId: number, context: Context, detail: EnforceFallbackDetail) => Promise<boolean> | boolean | void; registry?: EnforcementRegistry };
+export type EnforceState = { triggerRatio: number; triggerEntryCount: number; fallbackRequested: boolean; stopped: boolean; restrictedRequests?: number; triggerLimit?: number; fallbackAttempts?: number };
+export type EnforceEvaluation = { next: EnforceState | undefined; restricted: boolean; triggerFallback: boolean; justTriggered: boolean; cleared: boolean; stoppedNow: boolean; released: boolean };
+/** Shared enforcement state (TOOL-LOSS Cards 2-3): the hooks mutate it, the server reads it for
+ *  the locked notice and the owner unlock. `suppressed` chats stay unlocked until the ratio falls
+ *  below ENFORCE_AT (the hooks drop the latch there), so a release/unlock never instantly re-locks. */
+export type EnforcementRegistry = {
+	states: Map<number, EnforceState>;
+	suppressed: Set<number>;
+	stateFor: (conversationId: number) => EnforceState | undefined;
+	unlock: (conversationId: number) => boolean;
+};
+/** Owner/manual unlock: drop the lock and latch suppression so the chat does not re-lock on the next
+ *  request. Returns whether the chat was locked. */
+export function unlockEnforcement(registry: EnforcementRegistry, conversationId: number): boolean {
+	const wasLocked = registry.states.delete(conversationId);
+	// Latch suppression only when a lock actually existed: unlocking an unlocked chat must not
+	// silently disable enforcement until the next sub-threshold request (reviewer finding 5).
+	if (wasLocked) registry.suppressed.add(conversationId);
+	return wasLocked;
+}
+export function makeEnforcementRegistry(): EnforcementRegistry {
+	const states = new Map<number, EnforceState>();
+	const suppressed = new Set<number>();
+	const registry: EnforcementRegistry = {
+		states,
+		suppressed,
+		stateFor: (id) => states.get(id),
+		unlock: (id) => unlockEnforcement(registry, id),
+	};
+	return registry;
+}
 export const FOLD_TOOLSET: readonly string[] = [COMPRESS_TOOL_NAME, DECOMPRESS_TOOL_NAME, ACP_STATUS_TOOL_NAME, ACP_RULE_TOOL_NAME, SEARCH_TOOL_NAME, RETRIEVE_TOOL_NAME];
 const FOLD_TOOLSET_SET = new Set<string>(FOLD_TOOLSET);
 export function toolNameOf(tool: unknown): string | undefined {
@@ -549,16 +581,21 @@ export function countFoldAttempts(entries: readonly EntryRecord[], fromIndex: nu
 	}
 	return n;
 }
-export function evaluateEnforcement(prev: EnforceState | undefined, input: { ratio: number; anchored: boolean; attempts: number; entryCount: number; disabled: boolean }): EnforceEvaluation {
-	const base = { triggerFallback: false, justTriggered: false, cleared: false, stoppedNow: false };
+export function evaluateEnforcement(prev: EnforceState | undefined, input: { ratio: number; anchored: boolean; attempts: number; entryCount: number; disabled: boolean; limit?: number; suppressTrigger?: boolean }): EnforceEvaluation {
+	const base = { triggerFallback: false, justTriggered: false, cleared: false, stoppedNow: false, released: false };
 	if (input.disabled) return { ...base, next: undefined, restricted: false, cleared: prev !== undefined };
 	// Post-fold anchor lag (reviewer): a committed fold's fresh timestamp can leave the first post-fold
 	// estimate unanchored; attempts>0 (a compress call since the trigger) lets an at-target ratio clear.
 	// prev.fallbackRequested (TOOL-LOSS): harness compaction was already requested, so an at-target
 	// ratio clears despite anchor lag / zero attempts instead of re-restricting a compacted chat.
-	if (prev && input.ratio <= ENFORCE_TARGET_AT && (input.anchored || input.attempts > 0 || prev.fallbackRequested)) return { ...base, next: undefined, restricted: false, cleared: true };
+	const limitChanged = prev !== undefined && prev.triggerLimit !== undefined && input.limit !== undefined && input.limit !== prev.triggerLimit;
+	if (prev && input.ratio <= ENFORCE_TARGET_AT && (input.anchored || input.attempts > 0 || prev.fallbackRequested || prev.stopped || limitChanged)) return { ...base, next: undefined, restricted: false, cleared: true };
+	// Real way out (TOOL-LOSS Card 2): a stopped chat whose fallback compaction already ran (still
+	// requested) or failed at least twice, still above target on an anchored estimate, releases
+	// unrestricted instead of locking forever. The hooks latch suppression on release.
+	if (prev && prev.stopped && input.ratio > ENFORCE_TARGET_AT && input.anchored && (prev.fallbackRequested || (prev.fallbackAttempts ?? 0) >= 2)) return { ...base, next: undefined, restricted: false, released: true };
 	if (!prev) {
-		if (input.anchored && input.ratio >= ENFORCE_AT) return { ...base, next: { triggerRatio: input.ratio, triggerEntryCount: input.entryCount, fallbackRequested: false, stopped: false, restrictedRequests: 1 }, restricted: true, justTriggered: true };
+		if (!input.suppressTrigger && input.anchored && input.ratio >= ENFORCE_AT) return { ...base, next: { triggerRatio: input.ratio, triggerEntryCount: input.entryCount, fallbackRequested: false, stopped: false, restrictedRequests: 1, ...(input.limit !== undefined ? { triggerLimit: input.limit } : {}) }, restricted: true, justTriggered: true };
 		return { ...base, next: undefined, restricted: false };
 	}
 	// restrictedRequests counts restricted evaluations (trigger = 1); undefined tolerated as 0 so
@@ -567,9 +604,9 @@ export function evaluateEnforcement(prev: EnforceState | undefined, input: { rat
 	let next: EnforceState = { ...prev, restrictedRequests };
 	let triggerFallback = false;
 	let stoppedNow = false;
-	if ((input.attempts >= ENFORCE_GRACE_ATTEMPTS || restrictedRequests >= 2 * ENFORCE_GRACE_ATTEMPTS) && !prev.fallbackRequested) { next = { ...next, fallbackRequested: true }; triggerFallback = true; }
+	if ((input.attempts >= ENFORCE_GRACE_ATTEMPTS || restrictedRequests >= 2 * ENFORCE_GRACE_ATTEMPTS) && !prev.fallbackRequested) { next = { ...next, fallbackRequested: true, fallbackAttempts: (prev.fallbackAttempts ?? 0) + 1 }; triggerFallback = true; }
 	if ((input.attempts >= 2 * ENFORCE_GRACE_ATTEMPTS || restrictedRequests >= 4 * ENFORCE_GRACE_ATTEMPTS) && next.fallbackRequested && input.ratio > ENFORCE_TARGET_AT) { stoppedNow = !prev.stopped; next = { ...next, stopped: true }; }
-	return { next, restricted: true, triggerFallback, justTriggered: false, cleared: false, stoppedNow };
+	return { next, restricted: true, triggerFallback, justTriggered: false, cleared: false, stoppedNow, released: false };
 }
 export function enforcementNote(input: { estTokens: number; limit: number; attempts: number; stopped: boolean; fallbackRequested?: boolean }): string {
 	const target = Math.round(ENFORCE_TARGET_AT * input.limit);
@@ -588,7 +625,9 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 	const lastNudgeLog = new Map<number, string>();
 	// CONTEXT-ENFORCE per-chat enforcement state (one hooks install per process, keyed by chat id).
 	// In-memory only: a restart re-triggers at >=95% but resets attempt/deadline counters (accepted).
-	const enforceStates = new Map<number, EnforceState>();
+	const registry = options.registry ?? makeEnforcementRegistry();
+	const enforceStates = registry.states;
+	const suppressedEnforce = registry.suppressed;
 	const logNudgeDecision = (chatId: number, band: string, decision: string, estTokens: number | undefined, limit: number | undefined, anchored: boolean | undefined) => {
 		const key = `${band}:${decision}:${limit ?? "none"}:${anchored ?? "unknown"}`;
 		if (lastNudgeLog.get(chatId) === key) return;
@@ -610,7 +649,7 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 				if (next !== undefined) payload = next;
 				const chatId = Number(api.conversationId);
 				const chatLimit = contextLimit(chatId);
-				if (resolveProtection?.(chatId)?.enforce === false || chatLimit === undefined || !(chatLimit > 0)) enforceStates.delete(chatId);
+				if (resolveProtection?.(chatId)?.enforce === false || chatLimit === undefined || !(chatLimit > 0)) { enforceStates.delete(chatId); suppressedEnforce.delete(chatId); }
 				const st = enforceStates.get(chatId);
 				if (st && payload && typeof payload === "object") {
 					const res = filterPayloadTools(payload);
@@ -639,7 +678,7 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 				if (rules.length) parts.push(formatRulesForPrompt(rules));
 				const chatId = Number(api.conversationId);
 				const limit = contextLimit(chatId);
-				if (limit === undefined || !(limit > 0)) { enforceStates.delete(chatId); logNudgeDecision(chatId, "no-limit", "disabled", undefined, undefined, undefined); }
+				if (limit === undefined || !(limit > 0)) { enforceStates.delete(chatId); suppressedEnforce.delete(chatId); logNudgeDecision(chatId, "no-limit", "disabled", undefined, undefined, undefined); }
 				if (limit !== undefined && limit > 0) {
 					const estPre = anchoredEstimate(prepared);
 					prepared = emergencyTruncate(prepared, entries, limit);
@@ -661,20 +700,30 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 					const enforceDisabled = resolveProtection?.(chatId)?.enforce === false;
 					const prevEnforce = enforceDisabled ? undefined : enforceStates.get(chatId);
 					const attemptsNow = prevEnforce ? countFoldAttempts(entries, prevEnforce.triggerEntryCount) : 0;
-					const ev = evaluateEnforcement(prevEnforce, { ratio: ratioPre, anchored: est.anchored, attempts: attemptsNow, entryCount: entries.length, disabled: enforceDisabled });
+					// Latch re-arms only on an anchored sub-threshold estimate: unanchored estimates
+					// understate (no system/tools anchor), so dropping the latch on one could
+					// instantly re-lock an unlocked chat (reviewer finding 3).
+					if (est.anchored && ratioPre < ENFORCE_AT) suppressedEnforce.delete(chatId);
+					const suppressTrigger = suppressedEnforce.has(chatId) && ratioPre >= ENFORCE_AT;
+					const ev = evaluateEnforcement(prevEnforce, { ratio: ratioPre, anchored: est.anchored, attempts: attemptsNow, entryCount: entries.length, disabled: enforceDisabled, limit, suppressTrigger });
 					if (ev.next) enforceStates.set(chatId, ev.next);
 					else enforceStates.delete(chatId);
-					if (ev.justTriggered || ev.cleared || ev.stoppedNow) console.log("bc-enforce chat=" + chatId + " event=" + (ev.justTriggered ? "triggered" : ev.cleared ? "cleared" : "stopped") + " ratio=" + ratioPre.toFixed(3) + " attempts=" + attemptsNow + " estTokens=" + est.tokens + " limit=" + limit);
+					if (ev.released) suppressedEnforce.add(chatId);
+					if (ev.justTriggered || ev.cleared || ev.stoppedNow || ev.released) console.log("bc-enforce chat=" + chatId + " event=" + (ev.justTriggered ? "triggered" : ev.cleared ? "cleared" : ev.released ? "released" : "stopped") + " ratio=" + ratioPre.toFixed(3) + " attempts=" + attemptsNow + " estTokens=" + est.tokens + " limit=" + limit);
+					// Failure write-back below is identity-guarded: the awaited compaction is a long
+					// window in which the owner may unlock (state deleted + suppression latched) or a
+					// newer evaluation may replace the state — restoring the stale ev.next snapshot
+					// would resurrect a just-unlocked lock (reviewer finding 1).
 					if (ev.triggerFallback) {
 						console.log("bc-enforce chat=" + chatId + " event=fallback ratio=" + ratioPre.toFixed(3) + " attempts=" + attemptsNow + " estTokens=" + est.tokens + " limit=" + limit);
 						try {
 							const ok = await options.onEnforceFallback?.(chatId, context, { ratio: ratioPre, limit, attempts: attemptsNow, estTokens: est.tokens, stopped: ev.next?.stopped ?? false });
 							if (ok === false) {
-								if (ev.next) enforceStates.set(chatId, { ...ev.next, fallbackRequested: false });
+								if (ev.next && enforceStates.get(chatId) === ev.next) enforceStates.set(chatId, { ...ev.next, fallbackRequested: false });
 								console.log("bc-enforce chat=" + chatId + " event=fallback-failed attempts=" + attemptsNow + " error=no-conversation-handle");
 							}
 						} catch (err) {
-							if (ev.next) enforceStates.set(chatId, { ...ev.next, fallbackRequested: false });
+							if (ev.next && enforceStates.get(chatId) === ev.next) enforceStates.set(chatId, { ...ev.next, fallbackRequested: false });
 							console.log("bc-enforce chat=" + chatId + " event=fallback-failed attempts=" + attemptsNow + " error=" + (err instanceof Error ? err.message : String(err)));
 						}
 					}

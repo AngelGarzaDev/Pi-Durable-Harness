@@ -29,6 +29,7 @@ export interface ResultFields {
 	conversationId?: number;
 	reauth?: true;
 	restoreText?: string;
+	unlocked?: boolean;
 }
 
 /** Send a unified result reply (PR3-4): ok plus the caller's context fields. */

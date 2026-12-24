@@ -33,7 +33,7 @@ import { forgetDismissedFor, messageDuration, noticeAction, noticeKey } from "./
 import { createToastView, normalizeMessage } from "./views/toast-view.js";
 import { createConfirmAction } from "./views/confirm-view.js";
 import { ICONS } from "./views/icons-view.js";
-import { chatStatsText } from "./views/chat-stats-view.js";
+import { chatStatsText, enforcementNotice } from "./views/chat-stats-view.js";
 import { queuedCards, queuedDeleteMessage, queuedSteerNowMessage, queuedDeliverNowMessage, restoredComposerValue } from "./views/steer-view.js";
 import { waitingCount, dockHeaderText } from "./views/dock-view.js";
 import { contextRing, modelChipText, usageRows, formatElapsed, folderLabelText, isUnfiledFolder } from "./views/header-view.js";
@@ -534,9 +534,10 @@ function showWorkingDetail(detail, busy) {
 // per-view stats payload; hidden until the chat has billed usage or context to show. The ctx percentage
 // is its own span so it can be coloured by nudge level (ctxpct-gentle/ctxpct-emergency in index.html);
 // the thresholds come from the payload (server-sourced from the nudge levels), not hardcoded here.
-function showChatStats(stats) {
+function showChatStats(stats, conversationId) {
 	const el = document.getElementById("chatstats");
 	const shown = chatStatsText(stats);
+	showEnforcementNotice(stats, conversationId);
 	el.title = shown?.title ?? "";
 	el.hidden = !shown;
 	el.replaceChildren();
@@ -550,6 +551,27 @@ function showChatStats(stats) {
 		}
 		el.append(span);
 	}
+}
+
+// Locked-chat notice (TOOL-LOSS Card 4): visible while enforcement limits the chat to folding
+// tools; Unlock asks the server to release the lock (owner reauth in the handler). Hidden on
+// success; the next stats payload re-shows it if the chat re-locks.
+function showEnforcementNotice(stats, conversationId) {
+	const el = document.getElementById("enforcement-notice");
+	const notice = enforcementNotice(stats);
+	el.hidden = !notice;
+	el.replaceChildren();
+	if (!notice) return;
+	el.append(document.createTextNode(notice.text + " "));
+	const btn = document.createElement("button");
+	btn.type = "button";
+	btn.className = "btn";
+	btn.textContent = "Unlock";
+	btn.onclick = () => {
+		btn.disabled = true;
+		void wsRequester.request({ type: "enforcement.unlock", ...(Number.isSafeInteger(conversationId) && conversationId > 0 ? { chatId: conversationId } : {}) }).then(() => { el.hidden = true; }).catch(() => { btn.disabled = false; });
+	};
+	el.append(btn);
 }
 
 // Header model chip (Phase 4 D5): the effective model from the server's per-view model field, hidden
@@ -2473,7 +2495,7 @@ function applyViewFields(msg, entries) {
 	showThinking(settings.thinking, settings.model);
 	showChatModel(settings.model);
 	showModelChip(settings.model, settings.thinking);
-	showChatStats(msg.stats);
+	showChatStats(msg.stats, msg.conversationId);
 	showContextRing(msg.stats);
 	renderUsage(msg.stats);
 	// Footer Branch (Phase 4 D10): track the last entry the per-entry Branch button is offered on

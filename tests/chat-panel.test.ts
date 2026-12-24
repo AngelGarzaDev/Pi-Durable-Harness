@@ -69,7 +69,8 @@ test("the view fan-out drives the model chip, context ring and Usage tab beside 
 	// PR7-5 flip (same-strength): dispatch is HANDLERS + named handler fns now; anchors are fn names.
 	const view = segment("function onViewMessage(msg)", "function onResultKind(msg)");
 	// Arch E2 flip (same-strength): settings shows now read the merged last-known ledger (settings.*) because patches carry settings only when changed; call order unchanged.
-	const order = ["showThinking(settings.thinking, settings.model)", "showChatModel(settings.model)", "showModelChip(settings.model, settings.thinking)", "showChatStats(msg.stats)", "showContextRing(msg.stats)", "renderUsage(msg.stats)"].map((s) => view.indexOf(s));
+	// TOOL-LOSS reviewer finding 4 flip (same-strength): showChatStats now also receives msg.conversationId so the locked-notice Unlock targets the rendered chat, not socket.active.
+	const order = ["showThinking(settings.thinking, settings.model)", "showChatModel(settings.model)", "showModelChip(settings.model, settings.thinking)", "showChatStats(msg.stats, msg.conversationId)", "showContextRing(msg.stats)", "renderUsage(msg.stats)"].map((s) => view.indexOf(s));
 	assert.ok(order.every((n) => n >= 0), "all six header/stats calls are in the view branch");
 	assert.deepEqual([...order].sort((a, b) => a - b), order, "the chip follows showThinking and the ring/usage appState.follow showChatStats");
 	const chip = segment("function showModelChip(model, thinking)", "modelChipEl.onclick");

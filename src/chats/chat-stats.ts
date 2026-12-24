@@ -16,7 +16,7 @@ export type UsageTotals = { input: number; output: number; cacheRead: number; ca
 // nudgeGentle/nudgeEmergency are the billion-context nudge thresholds (fractions of contextLimit), sent so the
 // browser footer colours the context % at exactly the levels that trigger a nudge — one source of truth in
 // nudge.ts; retuning GENTLE_AT/EMERGENCY_AT there moves the footer colours with them.
-export type ChatStats = UsageTotals & { contextTokens: number | null; contextLimit: number; contextWindow: number; nudgeGentle: number; nudgeEmergency: number; outputTps: number | null; lastOutputTokens: number; lastDurationMs: number };
+export type ChatStats = UsageTotals & { contextTokens: number | null; contextLimit: number; contextWindow: number; nudgeGentle: number; nudgeEmergency: number; outputTps: number | null; lastOutputTokens: number; lastDurationMs: number; enforcement: { locked: boolean; stopped: boolean; fallbackRequested: boolean; restrictedRequests: number } | null };
 
 type UsageDoc = { models?: unknown; tools?: unknown };
 
@@ -111,6 +111,7 @@ export function chatStats(
 	entries: readonly StatsEntry[] | undefined,
 	contextLimit: number,
 	contextWindow: number,
+	enforcementState?: { stopped?: boolean; fallbackRequested?: boolean; restrictedRequests?: number },
 ): ChatStats {
 	const messages = flattenMessages(entries);
 	const rate = lastResponseRateFrom(messages);
@@ -124,5 +125,6 @@ export function chatStats(
 		outputTps: rate?.outputTps ?? null,
 		lastOutputTokens: rate?.outputTokens ?? 0,
 		lastDurationMs: rate?.durationMs ?? 0,
+		enforcement: enforcementState ? { locked: true, stopped: enforcementState.stopped ?? false, fallbackRequested: enforcementState.fallbackRequested ?? false, restrictedRequests: enforcementState.restrictedRequests ?? 0 } : null,
 	};
 }

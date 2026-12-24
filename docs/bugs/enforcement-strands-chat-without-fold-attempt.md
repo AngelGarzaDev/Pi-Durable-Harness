@@ -27,4 +27,8 @@ Fix under PLAN TOOL-LOSS Card 1: count restricted requests in `EnforceState`; re
 
 ## Related work
 
-PLAN.md item `TOOL-LOSS` (agent_c, branch `agent/c-tool-loss`), Card 1.
+PLAN.md item `TOOL-LOSS` (agent_c, branch `agent/c-tool-loss`), Card 1; follow-up Cards 2-4 (agent_c, branch `agent/c-tool-loss-followup`, TOOL-LOSS-2).
+
+## Follow-up 2026-12-24 (owner: do not close TOOL-LOSS yet)
+
+Card 1's stall rescue merged (PR #690) but cannot explain agent_a still locked at a 68% header. Open hypotheses, in PLAN TOOL-LOSS Cards 2-4: (1) the hooks' contextLimits map stale-smaller than the header's live settingsFor limit (map set only in applySettings' non-child path after the model check; the live-limit resolver is BC-LIMIT, agent_b — production bc-enforce/bc-nudge limit= lines could not be pulled from the lead sandbox or ssh_htpc, so that comparison is still owed against prod logs); (2) same limit but unanchored estimates + zero attempts blocked the at-target clear. Follow-up guardrails on agent/c-tool-loss-followup: widened clear (stopped/limitChanged), a stopped-state release after failed/too-small compaction with a suppression latch, a manual owner enforcement.unlock, and a visible locked notice in the chat UI. Status stays open until BC-LIMIT merges and the prod log comparison is done; then flip Status/Fixed-in with a Resolution section.

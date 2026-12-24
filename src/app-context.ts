@@ -67,6 +67,7 @@ export interface OpenedAppContext {
 	secretKeys: OpenedHarness["secretKeys"];
 	delegateCounts: OpenedHarness["delegateCounts"];
 	contextLimits: OpenedHarness["contextLimits"];
+	enforcement: OpenedHarness["enforcement"];
 	liveConversations: OpenedHarness["liveConversations"];
 	codemodeSandbox: OpenedHarness["codemodeSandbox"];
 	codemodeFunnel: OpenedHarness["codemodeFunnel"];
