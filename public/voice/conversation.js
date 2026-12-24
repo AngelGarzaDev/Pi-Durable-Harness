@@ -58,6 +58,7 @@ function voiceOn(ttsAvailable, sttAvailable) {
 }
 
 function setVoiceMsg(text) {
+	deps.debug?.record("voice-msg", { msg: typeof text === "string" ? text : "", phase: appState.convoPhase }); // VF3: single funnel for voice status lines (sanitized + capped in the debug module)
 	audioMsg.textContent = text;
 }
 
