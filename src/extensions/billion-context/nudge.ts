@@ -277,6 +277,83 @@ export function scrubRawToolCallText(messages: readonly Message[], entries: read
 	});
 }
 
+/** Loop scrubber (LOOP-SCRUB, 2026-12-24 incident): an assistant entry can degenerate into a long run of
+ *  repeated bare acp ref lines — or, in a giant block, repeated identical lines — and feeding that back grows
+ *  both the degeneration and the context bill. View-only (transcript untouched, original retrievable via
+ *  acp_retrieve): runs collapse to the first line plus a marker. Assistant messages only, mirroring
+ *  scrubRawToolCallText; user/toolResult/structured toolCall blocks are untouched. */
+const LOOP_MIN_REF_RUN = 8;
+const LOOP_GIANT_CHARS = 12000;
+const LOOP_MIN_REPEAT_RUN = 30;
+
+function digitKey(line: string): string {
+	return line.replace(/\d+/g, "#");
+}
+
+export function scrubLoopInText(text: string, refLabel?: string): string {
+	const where = refLabel ? " (" + refLabel + ")" : "";
+	const lines = text.split("\n");
+	const out: string[] = [];
+	let i = 0;
+	while (i < lines.length) {
+		const line = lines[i] as string;
+		if (/^\s*<acp ref="m\d+"\/>\s*$/.test(line)) {
+			let j = i + 1;
+			while (j < lines.length && /^\s*<acp ref="m\d+"\/>\s*$/.test(lines[j] as string)) j++;
+			const run = j - i;
+			out.push(line);
+			if (run >= LOOP_MIN_REF_RUN) out.push("[billion-context] Loop scrubber: collapsed " + (run - 1) + " repeated bare acp ref lines in this request view" + where + "; the transcript entry keeps the original text (acp_retrieve it if needed).");
+			else for (let k = i + 1; k < j; k++) out.push(lines[k] as string);
+			i = j;
+			continue;
+		}
+		if (text.length > LOOP_GIANT_CHARS && line.trim() !== "") {
+			const key = digitKey(line);
+			let j = i + 1;
+			while (j < lines.length && (lines[j] as string).trim() !== "" && digitKey(lines[j] as string) === key) j++;
+			const run = j - i;
+			if (run >= LOOP_MIN_REPEAT_RUN) {
+				out.push(line);
+				out.push("[billion-context] Loop scrubber: collapsed " + (run - 1) + " repeated identical lines in this request view" + where + "; the transcript entry keeps the original text.");
+				i = j;
+				continue;
+			}
+		}
+		out.push(line);
+		i++;
+	}
+	const joined = out.join("\n");
+	return joined === text ? text : joined;
+}
+
+export function scrubLoopText(messages: readonly Message[], entries: readonly EntryRecord[]): Message[] {
+	const hits = matchEntries(messages, entries);
+	return messages.map((m, i) => {
+		if (m.role !== "assistant") return m;
+		const refLabel = hits[i]?.ref;
+		const content: unknown = (m as { content?: unknown }).content;
+		if (typeof content === "string") {
+			const next = scrubLoopInText(content, refLabel);
+			return next === content ? m : ({ ...m, content: next } as unknown as Message);
+		}
+		if (!Array.isArray(m.content)) return m;
+		let changed = false;
+		const blocks = (m.content as any[]).map((b) => {
+			if (b?.type === "text" && typeof b.text === "string") {
+				const next = scrubLoopInText(b.text, refLabel);
+				if (next !== b.text) {
+					changed = true;
+					const copy = { ...b, text: next } as Record<string, unknown>;
+					delete copy.textSignature;
+					return copy;
+				}
+			}
+			return b;
+		});
+		return changed ? ({ ...m, content: blocks } as Message) : m;
+	});
+}
+
 // True when a message carries tool-call blocks: eliding it would delete the calls and orphan
 // their tool results (every OpenAI-wire provider rejects a result whose call is gone — see
 // turn-integrity.ts), so such messages are never valve candidates.
@@ -538,7 +615,7 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 				const parts: string[] = [];
 				const entries = await allEntriesVia(api, context);
 				const refs = assignEntryRefs(entries);
-				let prepared = elideLargeToolResults(scrubRawToolCallText(tagMessageRefs(request.messages, entries), entries), entries);
+				let prepared = elideLargeToolResults(scrubLoopText(scrubRawToolCallText(tagMessageRefs(request.messages, entries), entries), entries), entries);
 				const folds = activeFolds(request.messages);
 				// The ref-range note is gated on a fold reminder or a compress nudge only (see below);
 				// a rules-only note must never drag in ref bookkeeping.
