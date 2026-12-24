@@ -1,5 +1,13 @@
 # STATE
 
+## agent_b (2026-12-24) — NOTE-MARKER in flight (branch agent/b-note-marker, claimed a44eefd on origin/agent/shared-claims)
+
+- Current task: CACHE card NOTE-MARKER (docs/agents/cards/CACHE.md lines 45-82; bug docs/bugs/note-takes-claude-cache-marker.md, severity medium — high on Claude). Build per card: new src/extensions/billion-context/cache-marker.ts moveCacheMarkerOffNotes (verbatim helper in card) plus a beforeProviderRequest hook beside beforeRequest in billion-context/nudge.ts (Claude only by construction: no cache_control marker, payload untouched). Test-first in new tests/cache-marker.test.ts.
+- In flight: none — reviewer APPROVE-WITH-NOTES recorded first in NOTES, lead fixes applied (malformed-element guards, test-fidelity repairs + 3 tests, Claude-only wording); full gate 2430=2372/22/36 exact baseline. Next: commit fixes+docs, push agent/b-note-marker, PR, pinned CI green, merge, closeout (tick PLAN NOTE-MARKER, bug Fixed-in PR, STATE CLOSED), release claim a44eefd; then RULES-RESTART last (its CHILD-SETTINGS dependency already merged).
+- How to run/test: in .worktrees/agent_b — targeted node --import tsx --test tests/cache-marker.test.ts plus bc-* suites; full npm test vs 22 known container baseline (2417 tests at ANSWER-CAP closeout). Typecheck CI-authoritative (no local tsc). Owner check after redeploy (Claude only): in a chat with a saved rule, CACHE-LOG cacheRead should grow each round instead of staying flat.
+- Known failures: none new (22 container-baseline fails only).
+- Needs the user: nothing new. Standing: merges deploy nothing, owner redeploys by hand; prod 8787/8790 untouched; DOC-SIZES archive debt stands (unchecked PLAN item, not bundled).
+
 ## agent_b (2026-12-24) — ANSWER-CAP CLOSED (PR #658 merged 659fed03b70344b8c840aa5ccb057fd88ca251e8, pinned 45a9bcc3ab15a2e57acd60971bbd716d6b437623, CI green; closeout in this PR)
 
 - Current task: CACHE card ANSWER-CAP (docs/agents/cards/CACHE.md lines 39-44; bug docs/bugs/delegate-answer-hidden-by-elision.md, severity low). Build per card: DELEGATE_MAX_ANSWER_CHARS 12000 -> 11500 with a comment that it must stay below CCR_ELIDE_CHARS with room for the closing line. Test-first in tests/delegate-tool.test.ts (capAnswer + elideLargeToolResults: 15000 and 900000 char answers reach the parent as text, 11400 unchanged, constants-collision pin).
