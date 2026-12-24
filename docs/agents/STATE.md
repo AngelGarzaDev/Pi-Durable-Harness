@@ -1,5 +1,11 @@
 # STATE
 
+## agent_a (2026-12-24) — FOLDER-FILES in flight (branch agent/a-folder-files, claimed 6c38474 on origin/agent/shared-claims)
+- Current task: FOLDER-FILES — owner request verbatim: "I would like to be able to browse a folder's directory and upload and download files directly from that file browser." Branch agent/a-folder-files off origin/main 2ab9c49 (DOC-SIZES archive PR #666 merged; rule-10 sweep done by agent_b). Orientation in flight: 3 researcher delegates (folder/chat data model and any directory mapping; existing upload/download/static-file routes and limits; Pi Durable cwd/filesystem APIs and path-safety precedents). PLAN card is preliminary until reports are recorded in NOTES and the card is fleshed out. At next continue re-read CLAIMS.md (agent_b DOC-SIZES still listed there) and PLAN top before claiming anything else.
+- In flight: 3 researcher delegates (read-only orientation) — folder model, file-transfer routes, Pi Durable filesystem APIs. Record each return FIRST in NOTES before acting on it.
+- How to run/test: targeted suites for the touched area once designed; full npm test vs the 22 known container baseline fails; local typecheck unavailable in this container (tsc not found / tsgo /proc) so CI is authoritative.
+- Known failures: full suite baseline 22 known container fails expected; none new allowed.
+- Needs the user: nothing yet (design decisions come from orientation and are recorded in the PLAN card). Owner redeploys production from main by hand when ready (merges deploy nothing; prod 8787/8790 untouched). Standing owner-blocked items unchanged: U1 live-slot timing, Arch PR8 formatter choice, BC-P2 remaining specs, voice device QA.
 ## agent_b (2026-12-24) — DOC-SIZES in flight (branch agent/b-doc-sizes, claimed 32ddbc9 on origin/agent/shared-claims)
 
 - Current task: PLAN DOC-SIZES (line 38): archive oldest whole entries per WORKFLOW.md rule 10 in a dedicated docs PR until PLAN/STATE/NOTES are under two thirds of limits (60KB/30KB/150KB), no-line-lost check recorded in NOTES with wc -c before/after. Sizes at claim: PLAN 112349, STATE 100434, NOTES 417568 bytes. Existing archives: NOTES-2026-11, NOTES-2026-12a-d, PLAN-2026-11-and-12, STATE-2026-12.

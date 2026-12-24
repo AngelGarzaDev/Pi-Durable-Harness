@@ -2,6 +2,9 @@
 
 Finished Nov-Dec 2026 sections and done cards are archived read-only in docs/agents/archive/PLAN-2026-11-and-12.md.
 
+## FOLDER-FILES — browse a folder directory, upload and download from the file browser (owner 2026-12-24) [~] agent_a agent/a-folder-files — claimed 6c38474 on origin/agent/shared-claims 2026-12-24
+
+**FOLDER-FILES.** Depends: nothing yet known — orientation in flight (3 researcher delegates, reports to be recorded FIRST in NOTES). Owner request verbatim: "I would like to be able to browse a folder's directory and upload and download files directly from that file browser." Needs: what a sidebar folder maps to on disk (if anything), existing upload/download/static-file routes and limits, Pi Durable cwd/filesystem APIs, and path-safety precedents in this codebase. Build: filled in after orientation (server directory listing + upload/download endpoints rooted safely, browser UI entry point per folder, tests with fresh temp dirs). Acceptance (preliminary): completed card with Depends/Needs/Build/Acceptance; targeted suites pass; full suite at the 22 known container baseline (note actual count); independent reviewer verdict recorded FIRST in NOTES with no unresolved HIGH/MEDIUM; PR merged at pinned head with CI green. Merge deploys nothing; owner redeploys production by hand.
 ## TTS-VOICE-CLONE — original-Chatterbox TTS with voice-sample cloning (owner 2026-12-24) [x] agent_c agent/c-tts-voice-clone — MERGED PR #662 (merge 163f82d5e522b230dd47ac9425ec7b00b64cbea0, pinned 0a4b16d04ba4dd1a695ce2d8d3d9f11d5b3ead4c, CI green test+compose-config; claim released 01e5770c81017790e6bcb7f5accb74ab572ef9cf on origin/agent/shared-claims)
 
 **TTS-VOICE-CLONE.** Depends: nothing. Owner request verbatim: "Now, I would like TTS to be compatible with the original chatterbox, with the ability to provide a voice sample for cloning."
