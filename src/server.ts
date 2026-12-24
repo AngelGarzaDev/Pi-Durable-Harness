@@ -311,6 +311,12 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 	// REA/Android are opt-in via enabledMcp: a legacy folder with only disabledMcp does not get them by default,
 	// so force-disable each one unless explicitly enabled (mcpDisabledFor already excludes them when enabledMcp is set).
 	const disabledMcp = disabled === undefined ? undefined : [...disabled, ...(!reaOn && !disabled.includes(REA_SERVER) && mcp.list().some((s) => s.name === REA_SERVER) ? [REA_SERVER] : []), ...(!androidOn && !disabled.includes(ANDROID_SERVER) && mcp.list().some((s) => s.name === ANDROID_SERVER) ? [ANDROID_SERVER] : [])];
+	// RULES-RESTART: folder rules are empty after a start until a folder is read, so the first
+	// re-apply in an unread folder (settings save / MCP reconnect) would drop AGENTS.md from
+	// instructions. Ensure reads each folder once per start; on failure keepInstructions makes
+	// applySettings leave the stored instructions untouched. Subagents keep spawn instructions.
+	let keepInstructions = false;
+	if (!isChild) keepInstructions = !(await folderRules.ensure(folder));
 	await applySettings(conv, models, settingsFor(id, global), {
 		instructions: effectiveInstructions(id),
 		location: locationFor(id),
@@ -322,6 +328,7 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 		billionContext: billionContext.isOn(Number(switchId)),
 		delegates: delegates.isOn(Number(switchId)),
 		child: isChild,
+		keepInstructions,
 		thinkingLevel: thinking.get(Number(id)) ?? undefined,
 		contextLimits,
 		// The browser tool needs the folder's Internet switch on (it runs in its own container, so confined chats are safe), and voice chats running without tools never get it.
@@ -432,6 +439,10 @@ async function handleOpenAi(req: import("node:http").IncomingMessage, res: impor
 }
 // Always: the workspace location is part of every chat's instructions, even with no instructions of its own.
 await applyChat(root, root.id);
+// RULES-RESTART step 3: resume only now that applyChat(root) has applied the real
+// folder/chat setup — resuming inside openHarness let an unfinished root run send its
+// first request under the bare no-options apply (generic instructions, stubs on).
+harness.resume();
 const publicDir = join(fileURLToPath(new URL(".", import.meta.url)), "..", "public");
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".wasm": "application/wasm", ".onnx": "application/octet-stream" };
 // Only these files are served. Nothing else under public/ is reachable. The list is built from disk at
@@ -590,8 +601,8 @@ async function allConversations(): Promise<ConversationRecord[]> {
 
 // All chats in the harness, with titles and the fork parent. The root chat is listed too.
 // granted lists the folders whose tools have a secret grant (the sidebar shows a badge for them).
-// Bug H (F5-2): one startup prune of both per-chat maps, anchored here (after openHarness and
-// applyChat(root) ran above, so no onChildCreated resume race) and fail-open. The keep-set is
+// Bug H (F5-2): one startup prune of both per-chat maps, anchored here (after openHarness,
+// applyChat(root) and the RULES-RESTART resume ran above) and fail-open. The keep-set is
 // every known conversation id —
 // hidden and task-owned chats included — so only hard-gone ids drop. Saves only when changed.
 try {
