@@ -26,7 +26,7 @@ import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-orde
 import { orderFolderGroups } from "./folder-pins.js";
 import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, settingsFolderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./views/sidebar-view.js";
 import { tryLocalGet, tryLocalSet } from "./storage-parse.js";
-import { anchoredScrollTop, followAfterScroll, followAfterResize, shouldLoadEarlier } from "./scroll-follow.js";
+import { anchoredScrollTop, anchorRelease, anchorScrollTop, anchorStillHeld, followAfterScroll, followAfterResize, pickAnchorEntryId, shouldLoadEarlier } from "./scroll-follow.js";
 import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, folderActivityChats, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "./views/working-view.js";
 import { tabActivityState, tabTitle, iconHref } from "./views/tab-view.js";
 import { statusState } from "./views/status-view.js";
@@ -1032,6 +1032,14 @@ function renderDock(questions, pushes, queued, subagents) {
 
 // Auto-scroll: the transcript follows the newest text until the person scrolls up (public/scroll-follow.js).
 out.addEventListener("scroll", () => {
+	if (appState.anchor) {
+		const anchorEl = [...out.querySelectorAll("[data-entry-id]")].find((el) => String(el.dataset.entryId) === String(appState.anchor.entryId));
+		if (!anchorEl || !anchorEl.offsetHeight) appState.anchor = null;
+		else {
+			const relTop = anchorEl.getBoundingClientRect().top - out.getBoundingClientRect().top + out.scrollTop;
+			if (!anchorStillHeld({ scrollTop: out.scrollTop, anchorTop: relTop, maxTop: Math.max(0, out.scrollHeight - out.clientHeight) })) appState.anchor = null; // manual scroll away from the pinned send entry hands control back to follow
+		}
+	}
 	appState.follow = followAfterScroll(appState.follow, { lastTop: appState.lastTop, scrollTop: out.scrollTop, clientHeight: out.clientHeight, scrollHeight: out.scrollHeight });
 	appState.lastTop = out.scrollTop;
 	maybeLoadEarlier();
@@ -1043,7 +1051,7 @@ function refollowAfterLayout() {
 	// handler paints the expanded body, so a synchronous read measures the pre-toggle height.
 	// SCROLL-UP-FIX reviewer MEDIUM: sync lastTop here too, so a layout-clamp scroll event landing
 	// after this rAF is not misread as upward intent by the up-first follow rule.
-	requestAnimationFrame(() => { appState.follow = followAfterResize(appState.follow, { scrollTop: out.scrollTop, clientHeight: out.clientHeight, scrollHeight: out.scrollHeight }); appState.lastTop = out.scrollTop; });
+	requestAnimationFrame(() => { if (appState.anchor) { appState.lastTop = out.scrollTop; return; } appState.follow = followAfterResize(appState.follow, { scrollTop: out.scrollTop, clientHeight: out.clientHeight, scrollHeight: out.scrollHeight }); appState.lastTop = out.scrollTop; });
 }
 window.addEventListener("resize", refollowAfterLayout);
 out.addEventListener("toggle", refollowAfterLayout, true); // toggle does not bubble; capture sees details toggles in the transcript
@@ -1422,6 +1430,11 @@ function render(entries, conversationId, versions) {
 		}
 	};
 	const lists = entries.map((e) => items(e));
+	{ // SCROLL-ON-SEND: newest own-turn entry id, the send baseline for the next anchor
+		const listById = new Map();
+		entries.forEach((e2, i2) => { if (e2 && e2.id !== undefined && e2.id !== null) listById.set(String(e2.id), lists[i2]); });
+		appState.lastOwnEntryId = pickAnchorEntryId(entries, (e2) => (listById.get(String(e2.id)) || []).some((it2) => startsTurn(it2)), null);
+	}
 	// WA-2 turn assignment: number own requests in the loaded window (startsTurn: user items
 	// of kind you/spoken only, TURN-FIX); the number is unknown (null) while earlier history
 	// exists beyond the window (appState.hasEarlier). Delivered subagent reports and steers
@@ -1492,7 +1505,7 @@ function render(entries, conversationId, versions) {
 		const box = blockCache.get(entryKey, useVersions ? blockSignature({ id: e.id ?? null, ver, kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key) }) : blockSignature({ kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key), contentItems }), () => {
 			// One box per entry, so the branch button can sit under the whole entry and show on hover.
 			const box = document.createElement("div");
-			box.className = "entry" + (e.kind === "pi.user" ? " entry-user" : "") + (list.at(-1).key ? " entry-tools" : "") + (contentItems.length === 1 && contentItems[0].cls === "pill" && contentItems[0].kind !== "fold" ? " entry-pill" : "");
+			box.dataset.entryId = e.id ?? null; box.className = "entry" + (e.kind === "pi.user" ? " entry-user" : "") + (list.at(-1).key ? " entry-tools" : "") + (contentItems.length === 1 && contentItems[0].cls === "pill" && contentItems[0].kind !== "fold" ? " entry-pill" : "");
 			const copyButtons = [];
 			for (const it of contentItems) {
 				if (it.cls === "pill") {
@@ -1724,7 +1737,26 @@ function render(entries, conversationId, versions) {
 	// SCROLL-UP-FIX: the follow jump is instant too — a plain scrollTop assignment inherits the transcript's
 	// CSS smooth scrolling, so every ~100ms live render restarted a downward animation that ate the reader's
 	// upward scroll before it could register (and lastTop then read the mid-animation position).
-	if (appState.follow) out.scrollTo({ top: out.scrollHeight, behavior: "instant" });
+	// SCROLL-ON-SEND: promote a pending anchor, pin the anchored entry to the top while
+	// its reply fills below it, then hand back to follow-to-bottom past one viewport.
+	if (appState.pendingAnchor && conversationId !== undefined && conversationId !== null && String(appState.pendingAnchor.conversationId) === String(conversationId)) {
+		const listById2 = new Map();
+		entries.forEach((e3, i3) => { if (e3 && e3.id !== undefined && e3.id !== null) listById2.set(String(e3.id), lists[i3]); });
+		const anchorId = pickAnchorEntryId(entries, (e3) => (listById2.get(String(e3.id)) || []).some((it3) => startsTurn(it3)), appState.pendingAnchor.baselineId ?? null);
+		if (anchorId !== null && anchorId !== undefined) { appState.anchor = { entryId: anchorId, conversationId }; appState.pendingAnchor = null; }
+	}
+	let anchoredTop = null;
+	if (appState.anchor && conversationId !== undefined && conversationId !== null && String(appState.anchor.conversationId) === String(conversationId)) {
+		const anchorEl = [...out.querySelectorAll("[data-entry-id]")].find((el) => String(el.dataset.entryId) === String(appState.anchor.entryId));
+		if (!anchorEl) appState.anchor = null;
+		else if (anchorEl.offsetHeight) { // SCROLL-ON-SEND review F5: a hidden anchor (show-filter) is kept, not dropped, so lifting the filter re-pins; the scroll listener still cancels it on any scroll event while hidden (manual or programmatic); follow-to-bottom is then the sane fallback (reviewer F5 note)
+			const pos = { top: anchorEl.getBoundingClientRect().top - out.getBoundingClientRect().top + out.scrollTop, bottom: anchorEl.getBoundingClientRect().bottom - out.getBoundingClientRect().top + out.scrollTop };
+			if (anchorRelease({ scrollHeight: out.scrollHeight, anchorBottom: pos.bottom, clientHeight: out.clientHeight })) { appState.anchor = null; appState.follow = true; }
+			else { anchoredTop = anchorScrollTop(pos.top, Math.max(0, out.scrollHeight - out.clientHeight)); }
+		}
+	}
+	if (anchoredTop !== null) { appState.follow = false; out.scrollTo({ top: anchoredTop, behavior: "instant" }); }
+	else if (appState.follow) out.scrollTo({ top: out.scrollHeight, behavior: "instant" });
 	else out.scrollTo({ top, behavior: "instant" });
 	appState.lastTop = out.scrollTop;
 }
@@ -2510,6 +2542,7 @@ function onViewMessage(msg) {
 	// generation in onViewEarlierMessage; only a conversation switch frees
 	// the slot here, so a same-chat page still discard-retries on arrival.
 	if (switchingToFull) { appState.earlierRequestId = null; appState.earlierLoading = false; }
+	if (switchingToFull) { appState.anchor = null; appState.pendingAnchor = null; if (workingText(msg.working)) appState.pendingAnchor = { conversationId: msg.conversationId, baselineId: null }; appState.follow = true; } // SCROLL-ON-SEND: opening a working chat anchors its latest own turn (the pin overrides follow on promotion); otherwise land at the newest message (review F4)
 	const wasLoadingEarlier = appState.earlierRequestId !== null;
 	// Arch E2: a full view rebaselines the patch store at msg.seq; renders use the store's
 	// reconstructed entries (deep-equal to msg.view.entries).
@@ -2598,6 +2631,7 @@ function onViewPatchMessage(msg) {
 	const switchingConversation = msg.conversationId !== appState.viewConvId;
 	if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }
 	if (switchingConversation) { appState.earlierRequestId = null; appState.earlierLoading = false; }
+	if (switchingConversation) { appState.anchor = null; appState.pendingAnchor = null; appState.follow = true; }
 	// PLAN LE2: a patch that dropped window-front entries retained them in the
 	// held-earlier segment, so earlier entries exist above the window again
 	// even if the last full view started at the transcript beginning.
@@ -2659,8 +2693,7 @@ function onViewEarlierMessage(msg) {
 	appState.hasEarlier = Boolean(msg.hasMore) && (applied.changed || dupPage);
 	if (!applied.changed) return;
 	renderViewEntries(applied.entries, msg.conversationId);
-	out.scrollTo({ top: anchoredScrollTop(out.scrollTop, out.scrollHeight - prevHeight), behavior: "instant" });
-	appState.lastTop = out.scrollTop;
+	if (!appState.anchor) { out.scrollTo({ top: anchoredScrollTop(out.scrollTop, out.scrollHeight - prevHeight), behavior: "instant" }); appState.lastTop = out.scrollTop; } // SCROLL-ON-SEND: while anchored the render tail re-pins by rect
 	// SCROLL-HISTORY-FIX: chain the next page when a short page leaves the
 	// reader still near the top (the anchor jump may not fire a scroll event
 	// if the height delta is zero); a no-change page returns above without
@@ -3087,6 +3120,8 @@ const send = (whenBusy) => {
 	input.value = "";
 	growInput();
 	appState.follow = true; // sending is a clear sign the person wants to see the answer
+	// SCROLL-ON-SEND: an idle send anchors the view to the entry it creates (baseline = newest own turn already rendered); busy/steer sends keep plain follow so the live reply is not stolen. Voice conversation sends funnel through here.
+	if (whenBusy !== "steer" && !(appState.workingById && appState.workingById[String(appState.viewConvId)])) { appState.pendingAnchor = { conversationId: appState.viewConvId, baselineId: appState.lastOwnEntryId ?? null }; appState.anchor = null; } else { appState.pendingAnchor = null; appState.anchor = null; } // SCROLL-ON-SEND review F2: a busy/steer send cancels any anchor a prior send or voice turn set, keeping plain follow
 	toastView.hide(); // VF1 review: sending again clears a stale sticky error toast
 };
 document.getElementById("f").onsubmit = (e) => {

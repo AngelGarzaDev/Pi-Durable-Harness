@@ -172,3 +172,23 @@ User task (verbatim): 'I would like you to analyze how PI Roam works...' (full w
 - Needs (owner, STATE Needs the user): Muse Ember 1.1 endpoint + key location via secrets store/env on htpc (never pasted in chat) + budget cap; confirm assumed defaults (Durable Web arm single main delegates OFF; htpc project pi-roam-bench-a port 18787; results docs/benchmarks/pi-roam/results.jsonl; pilot timing budget). Note RULES.md live-test model rule (claude-haiku-5-5) vs owner explicit Muse Ember 1.1 instruction — owner instruction governs this benchmark.
 - Build: FILTER-INTEGRATION-PIN reset to pre-PR644 base in two fresh workspaces; Roam arm coordinator + 2 worker sessions (SessionControl slices, separate worktrees) vs Durable arm single main delegates-off; same task text/model/budget.
 - Acceptance: one results.jsonl row per arm (schema in bench/pi-roam/runbook.md); primary wall-clock-to-acceptance-green at equal quality (hidden acceptance tests + original tests pass, no new failures vs 23-fail/39-skipped baseline; CI authoritative); secondary tokens/cost as provider-reported (nulls stay null).
+
+## SCROLL-ON-SEND — anchor just-sent user message at top on send [~] agent_a agent/a-scroll-on-send
+
+User request: when sending a task, scroll so the user message is at the top of the screen, incoming agent messages fill below it, then auto-scroll takes over — so it is clear what the agent is working on; click-through chats should not land reading an old pre-task message.
+
+### Card A — anchor design + implementation
+- Depends on: nothing (claim checked free 2026-12-24).
+- Needs: scroll-follow.js follow semantics + app.js send/render/chat-open paths (researcher map).
+- Build: public/scroll-follow.js and the app.js send path (and chat-open landing if the map supports it): on send, position viewport with the just-sent user message at top; as agent content arrives it fills below; auto-follow takes over once content overflows the viewport; manual scroll-up releases the anchor like follow today.
+- Acceptance: send lands user message at viewport top; short reply fills below without yanking; long reply hands over to follow bottom-stick; manual scroll-up during anchor releases (no fighting); chat-open does not land mid-old-task (design per map).
+
+### Card B — tests
+- Depends on: Card A design.
+- Build: extend tests/scroll-follow.test.ts (or nearest existing scroll test file) with same-strength pins for anchor, release-to-follow, manual-release, chat-open landing.
+- Acceptance: targeted pins pass; full suite vs 23 fail / 39 skipped baseline; no weakened or deleted tests.
+
+### Card C — gate + merge
+- Depends on: Cards A-B.
+- Build: independent reviewer on full diff (record FIRST in NOTES), commit named files, PR, CI green, pinned merge, closeout STATE/NOTES. Claim released at closeout; PI-ROAM-BENCH claim d216afa stays (pilot still blocked on owner model inputs).
+- Acceptance: merged to main with CI green at pinned sha.
