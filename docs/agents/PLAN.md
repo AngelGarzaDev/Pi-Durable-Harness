@@ -96,6 +96,12 @@ Follow-up to the 2026-12-24 harness loop incident (NOTES, PR #689 researcher ver
   - Acceptance: new tests fail before and pass after; full gate vs 23/39 exact; independent reviewer verdict recorded first in NOTES.md; CI typecheck+test green on pinned head. Done: PR #694 merged f0936ee387f28eab0065bdfeac1aba1516abcc98 (impl 70005ec, reviewer fixes 0486b97, pinned 0e5d12857ebd741af194a17a1ef5fce8bcdbb64e, CI test+compose-config green; gate 2529=2467/23/39).
   - Follow-up (not this card): mid-stream loop watcher that aborts generation when a repeated-line run explodes; needs tuning decisions (thresholds, false-positive cost) — revisit after LOOP-SCRUB lands.
 
+## Conversation-view working box minimized by default (WORKMIN) [~] agent_b agent/b-work-min-conv
+- Depends on: nothing.
+- Needs: owner voice request 2026-12-24 (when in conversation view the current activity box should be minimized); public/app.js resetWorkingTimer and showWorkingDetail reset workingDetailOpen=true (WORK-1); showFilterMode defaults to everything; boxesExpandedByDefault(mode) is true only in everything mode.
+- Build: workingDetailOpen default follows view mode via boxesExpandedByDefault(showFilterMode) in resetWorkingTimer, showWorkingDetail idle reset, applyShowFilter and setShowFilter (plus renderWorkingDetail on switch/apply); manual click toggle unchanged. Update tests/working-detail-ui.test.ts pins from WORK-1 to WORKMIN.
+- Acceptance: targeted working-detail/show-filter tests pass; full gate vs 23 fail/39 skipped baseline; independent reviewer recorded in NOTES; PR pinned CI green and merged.
+
 ## Billion-context BC-P2 defer items [ ]
 
 **BC-P2 defer:** block ops retire/restore/rewrite, acp_cache report, rich acp_status ranges, decompress extras/media refs, packs/surface-config. Do-not-translate list in the NOTES audit entry (wire codecs, persist/sync/rebuild, panel/handoff, lanes, external autoFold).
