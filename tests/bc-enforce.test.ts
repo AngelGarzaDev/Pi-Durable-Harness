@@ -29,10 +29,12 @@ test("anchored trigger at >=95% creates restricted state at the current entry co
 	const r = ev(undefined, 0.96, { entryCount: 100 });
 	assert.equal(r.restricted, true);
 	assert.equal(r.justTriggered, true);
-	assert.deepEqual(r.next, trig);
+	// Flipped same-strength for TOOL-LOSS: the trigger evaluation is the first restricted request,
+	// so the state now carries restrictedRequests: 1 (was exactly `trig` before the rescue counter).
+	assert.deepEqual(r.next, { ...trig, restrictedRequests: 1 });
 });
 
-test("hysteresis: still restricted above target, clears at target on anchored estimate only", () => {
+test("hysteresis: still restricted above target, clears at target on anchored estimate (or attempts/fallbackRequested)", () => {
 	assert.equal(ev(trig, 0.9).restricted, true);
 	const cleared = ev(trig, 0.85);
 	assert.equal(cleared.cleared, true);
@@ -53,6 +55,52 @@ test("fallback requested once at the grace limit, stopped at twice it", () => {
 	assert.equal(s.next?.stopped, true);
 	assert.equal(s.restricted, true);
 	assert.equal(ev({ ...after, stopped: true }, 0.97, { attempts: 7 }).stoppedNow, false);
+});
+
+test("stall rescue: fallback at 6 restricted requests, stopped at 12 — any attempts below grace (TOOL-LOSS)", () => {
+	// Chain from the actual trigger output (restrictedRequests=1) with zero attempts: no rescue before 6.
+	let st = ev(undefined, 0.96, { entryCount: 100 }).next!;
+	assert.equal(st.restrictedRequests, 1);
+	for (let i = 0; i < 4; i++) {
+		const step = ev(st, 0.97, { attempts: 0 });
+		assert.equal(step.triggerFallback, false);
+		assert.equal(step.stoppedNow, false);
+		st = step.next!;
+	}
+	assert.equal(st.restrictedRequests, 5);
+	const rescue = ev(st, 0.97, { attempts: 0 });
+	assert.equal(rescue.triggerFallback, true);
+	assert.equal(rescue.next?.fallbackRequested, true);
+	assert.equal(rescue.next?.restrictedRequests, 6);
+	// No re-fire and no stop at restricted requests 7..11.
+	st = rescue.next!;
+	for (let rr = 7; rr <= 11; rr++) {
+		const step = ev(st, 0.97, { attempts: 0 });
+		assert.equal(step.next?.restrictedRequests, rr);
+		assert.equal(step.triggerFallback, false);
+		assert.equal(step.stoppedNow, false);
+		assert.equal(step.next?.stopped, false);
+		st = step.next!;
+	}
+	const s = ev(st, 0.97, { attempts: 0 });
+	assert.equal(s.stoppedNow, true);
+	assert.equal(s.next?.stopped, true);
+	assert.equal(s.next?.restrictedRequests, 12);
+	assert.equal(s.restricted, true);
+	// Legacy state without the counter is tolerated as 0 (next restricted request counts as 1).
+	const legacy = ev(trig, 0.97, { attempts: 0 });
+	assert.equal(legacy.next?.restrictedRequests, 1);
+	assert.equal(legacy.triggerFallback, false);
+	// Reviewer Major (TOOL-LOSS): attempts are monotonic (0 can become 1-2, never back), so the rescue
+	// gate is attempts-independent below grace — 1-2 attempts that then stall rescue/stop too.
+	assert.equal(ev({ ...trig, restrictedRequests: 5 }, 0.97, { attempts: 1 }).triggerFallback, true);
+	assert.equal(ev({ ...trig, restrictedRequests: 5 }, 0.97, { attempts: 2 }).triggerFallback, true);
+	assert.equal(ev({ ...trig, fallbackRequested: true, restrictedRequests: 11 }, 0.97, { attempts: 1 }).stoppedNow, true);
+});
+
+test("at-target clears on unanchored estimate once fallback was requested (TOOL-LOSS anchor lag)", () => {
+	assert.equal(ev({ ...trig, fallbackRequested: true }, 0.85, { anchored: false }).cleared, true);
+	assert.equal(ev(trig, 0.85, { anchored: false }).restricted, true);
 });
 
 test("enforce opt-out clears any state and never triggers", () => {
@@ -85,6 +133,9 @@ test("enforcementNote carries the token shortfall, attempts and stopped wording"
 	assert.match(n, /1100/);
 	assert.match(n, /Fold attempts used: 1/);
 	assert.match(n, /before work stops/);
+	const fb = enforcementNote({ estTokens: 9600, limit: 10000, attempts: 0, stopped: false, fallbackRequested: true });
+	assert.match(fb, /compaction has already been requested/);
+	assert.doesNotMatch(n, /already been requested/);
 	const s = enforcementNote({ estTokens: 9900, limit: 10000, attempts: 6, stopped: true });
 	assert.match(s, /WORK STOPPED/);
 	assert.match(s, /1400/);
