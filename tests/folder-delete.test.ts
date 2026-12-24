@@ -18,6 +18,7 @@ test("plan: chats in the folder are listed, other folders are untouched", () => 
 		folderPins: ["notes", "other"],
 		grants: { notes: ["github_repo_token"], other: [] },
 		voiceChats: { notes: "2", other: "3" },
+		chatOrder: { notes: [2, 1], other: [3] },
 	});
 	assert.deepEqual(plan.chatIds, ["1", "2"]);
 	assert.deepEqual(plan.chatFolders, { "3": "other", "4": "" });
@@ -25,6 +26,7 @@ test("plan: chats in the folder are listed, other folders are untouched", () => 
 	assert.deepEqual(plan.folderPins, ["other"]);
 	assert.deepEqual(plan.grants, { other: [] });
 	assert.deepEqual(plan.voiceChats, { other: "3" });
+	assert.deepEqual(plan.chatOrder, { other: [3] }, "the deleted folder's manual chat order is dropped (PLAN CHAT-REORDER)");
 	// The inputs are not mutated.
 	assert.deepEqual(chatFolders, { "1": "notes", "2": "notes", "3": "other", "4": "" });
 });

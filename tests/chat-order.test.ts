@@ -106,3 +106,41 @@ test("the open chat stays visible beyond the first few", () => {
 	assert.deepEqual(vis.map(([c]) => c.id), [9, 8, 7, 2]);
 	assert.equal(hidden, 5);
 });
+test("manual order: listed roots keep the saved order, forks still follow their parent", () => {
+	const out = orderChats([
+		{ id: 1, title: "a" },
+		{ id: 4, title: "fork of 1", parentId: 1 },
+		{ id: 2, title: "b" },
+		{ id: 5, title: "fork of 2", parentId: 2 },
+		{ id: 3, title: "c" },
+	], undefined, [3, 1, 2]);
+	assert.deepEqual(out.map(([c, child]) => [c.id, child]), [[3, false], [1, false], [4, true], [2, false], [5, true]]);
+});
+
+test("manual order: a root not in the saved list (a new chat) goes first, newest first", () => {
+	const out = orderChats([{ id: 1, title: "a" }, { id: 2, title: "b" }, { id: 9, title: "new" }, { id: 7, title: "newer" }], undefined, [2, 1]);
+	assert.deepEqual(out.map(([c]) => c.id), [9, 7, 2, 1]);
+});
+
+test("manual order: the main chat stays last even when the saved list names it first", () => {
+	const out = orderChats([{ id: 1, title: "a" }, { id: 9, title: "Main chat" }, { id: 3, title: "b" }], 9, [9, 3, 1]);
+	assert.deepEqual(out.map(([c]) => c.id), [3, 1, 9]);
+});
+
+test("manual order: an empty list is exactly the default order", () => {
+	const chats = [{ id: 1, title: "a" }, { id: 9, title: "Main chat" }, { id: 3, title: "b" }];
+	assert.deepEqual(orderChats(chats, 9, []), orderChats(chats, 9));
+	assert.deepEqual(orderChats(chats, 9, undefined), orderChats(chats, 9));
+});
+
+test("manual order: groupByFolder applies each folder's own saved list", () => {
+	const groups = groupByFolder([
+		{ id: 1, title: "a", folder: "notes" },
+		{ id: 2, title: "b", folder: "notes" },
+		{ id: 4, title: "d", folder: "work" },
+		{ id: 5, title: "e", folder: "work" },
+	], undefined, { notes: [1, 2] });
+	const byFolder = new Map(groups.map((g) => [g.folder, g.chats.map(([c]) => c.id)]));
+	assert.deepEqual(byFolder.get("notes"), [1, 2], "notes follows the saved order, not newest-first");
+	assert.deepEqual(byFolder.get("work"), [5, 4], "work has no saved order and stays newest-first");
+});

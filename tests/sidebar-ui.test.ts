@@ -200,6 +200,12 @@ test("GUI audit sidebar fixes: Escape owns the folder menu, search guards, unfil
 	assert.match(appJs, /row\.draggable = !searching;/);
 	assert.match(appJs, /e\.relatedTarget instanceof Node && row\.contains\(e\.relatedTarget\)/);
 	assert.match(appJs, /visible\.splice\(visible\.indexOf\(group\.folder\) \+ \(all\.indexOf\(dragged\) < all\.indexOf\(group\.folder\) \? 1 : 0\), 0, dragged\);/);
+	// Chat rows drag within their folder (PLAN CHAT-REORDER): roots only, never the main chat, off
+	// while searching, namespaced payload the folder drop ignores, one chat.order send per drop.
+	assert.match(appJs, /if \(!child && c\.id !== appState\.mainChatId\) \{[\s\S]*?row\.draggable = !searching;/);
+	assert.match(appJs, /type: "chat\.order", folder: group\.folder, chats: order/);
+	assert.match(appJs, /dragged\.startsWith\("chat:"\)/);
+	assert.match(appJs, /const rootIds = group\.chats\.filter\(\(\[x, isChild\]\) => !isChild/);
 	// Enter in an empty search box opens nothing.
 	assert.match(appJs, /if \(chatSearch\.value\.trim\(\) === ""\) return; \/\/ no query: Enter must not open the first chat overall/);
 	// Unfiled (chat-<id>) rows offer no settings/rename/delete dead ends.
