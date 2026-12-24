@@ -10,6 +10,7 @@
 // text-only reply after it is a model choice or a downstream effect, not a harness loadout cut.
 // The handler never alters the payload: it returns undefined on every call.
 import { defineExtension, GenerationTask, hook } from "@earendil-works/pi-durable";
+import { makeUsageLogHandler } from "./usage.js";
 
 export const PROVIDER_REQUEST_LOG_EXTENSION = "provider-request-log";
 
@@ -103,6 +104,11 @@ export function makeProviderRequestLogHandler(log: (line: string) => void = (lin
 export function providerRequestLogExtension() {
 	return defineExtension({
 		name: PROVIDER_REQUEST_LOG_EXTENSION,
-		hooks: [hook(GenerationTask, { beforeProviderRequest: makeProviderRequestLogHandler() })],
+		hooks: [
+			hook(GenerationTask, {
+				beforeProviderRequest: makeProviderRequestLogHandler(),
+				afterResponse: makeUsageLogHandler(),
+			}),
+		],
 	});
 }
