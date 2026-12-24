@@ -21,7 +21,7 @@ test("BC-LIMIT getter: resolver wins, map is only the fallback", () => {
 	const map = new Map<number, number>([[7, 111]]);
 	assert.equal(contextLimitGetter(() => 222, map)(7), 222, "a resolver answer beats a stale map entry");
 	assert.equal(contextLimitGetter(undefined, map)(7), 111, "no resolver falls back to the map");
-	assert.equal(contextLimitGetter(() => undefined, map)(7), 111, "a resolver miss (e.g. a delegate child) falls back to the map");
+	assert.equal(contextLimitGetter(() => undefined, map)(7), 111, "a resolver miss (settings failure) falls back to the map; delegate children never write a map entry (applyChat isChild includes the budgetFor clause)");
 	assert.equal(contextLimitGetter(undefined, new Map())(9), undefined, "neither source knows the chat: no limit");
 });
 
@@ -83,6 +83,10 @@ test("BC-LIMIT wires: pre-harness holder, pre-only openHarness arg, assignment b
 	assert.ok(slice.includes("subagentParents[String(id)]"), "the subagent-parent predicate is reused");
 	assert.ok(slice.includes("budgetFor(String(id))"), "the delegate-budget predicate is reused");
 	assert.ok(slice.includes("settingsFor(id)"), "the resolver answers from the live settings resolution");
+	assert.ok(slice.indexOf("try {") > -1 && slice.indexOf("try {") < slice.indexOf("budgetFor(String(id))"), "the child predicate sits inside the try: a throwing budget lookup answers undefined, never breaks the request");
+	const isChildAt = server.indexOf("const isChild =");
+	const isChildLine = server.slice(isChildAt, isChildAt + 300);
+	assert.ok(isChildLine.includes("delegates.budgetFor(String(id))?.parentId !== undefined"), "applyChat classifies budget-only children as children, so no map entry is ever written for them");
 	const watchAt = server.indexOf("watchConversations.set(joined, conv)");
 	const seedAt = server.indexOf("liveConversations.set(Number(conv.id), conv)");
 	assert.ok(seedAt > watchAt && seedAt - watchAt < 200, "openChat seeds liveConversations beside the watch registration");
