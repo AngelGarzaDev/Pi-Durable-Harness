@@ -137,6 +137,39 @@ function reportSaveError(err) {
 	if (err && typeof err === "object" && /** @type {{ serverReported?: unknown }} */ (err).serverReported) return;
 	toast(err instanceof Error && err.message ? err.message : "Request failed. Please try again.", "error");
 }
+// CHAT-RENAME: click the header title to rename the open chat inline.
+// Enter/blur commits, Esc cancels. Display-only: sends chat.rename,
+// which sets the app-side title; the conversation itself is untouched.
+titleEl.addEventListener("click", () => {
+	const chatId = appState.openId;
+	if (chatId === null || chatId === undefined) return;
+	if (titleEl.querySelector("input")) return;
+	const current = titleEl.textContent;
+	const input = document.createElement("input");
+	input.type = "text";
+	input.value = current;
+	input.maxLength = 80;
+	input.setAttribute("aria-label", "Chat title");
+	titleEl.textContent = "";
+	titleEl.appendChild(input);
+	input.focus();
+	input.select();
+	let done = false;
+	const cancel = () => { if (done) return; done = true; titleEl.textContent = current; };
+	const commit = () => {
+		if (done) return;
+		done = true;
+		const next = input.value.trim();
+		titleEl.textContent = current;
+		if (!next || next === current) return;
+		void wsRequester.request({ type: "chat.rename", conversationId: chatId, title: next }).then(() => { if (appState.openId === chatId && !titleEl.querySelector("input")) titleEl.textContent = next; }).catch(reportSaveError);
+	};
+	input.addEventListener("keydown", (e) => {
+		if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); cancel(); }
+		else if (e.key === "Enter") commit();
+	});
+	input.addEventListener("blur", commit);
+});
 // Per-form status spans (PR1-2): target is the form-status span itself (or a form holding one); the tone colours it via .form-status CSS. Persists (no auto-clear), except pending ("…") texts, which are tracked and cleared on a generic error while final messages persist.
 function formStatus(target, text, tone = "info") {
 	const el = target?.classList?.contains("form-status") ? target : target?.querySelector?.(".form-status");

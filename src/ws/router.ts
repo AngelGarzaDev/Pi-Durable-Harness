@@ -2,13 +2,13 @@
 // if/else chain in src/server.ts still handles the unrouted types). Keys are quoted so the
 // handleMessage in server.ts can be pinned against this table; a duplicate key would be a
 // silent overwrite, pinned against in tests/protocol.test.ts (F3a).
-// Arch F PR2-6: the table is now complete (all 65 types; 66 since PLAN LE1 added chat.earlier; 67 since PLAN MK2 added mcp.test; 70 since PLAN GP3 added settings.github-pair, settings.github-unpair and github.test; 68 since PLAN V0-2 moved voice.stt/voice.tts to the voice socket; 74 since PLAN PROV1 added providers.set, providers.remove and providers.test (born canonical, no legacy aliases); 75 since PLAN CHAT-REORDER added chat.order (born canonical, no legacy aliases)), the legacy chain in src/server.ts
+// Arch F PR2-6: the table is now complete (all 65 types; 66 since PLAN LE1 added chat.earlier; 67 since PLAN MK2 added mcp.test; 70 since PLAN GP3 added settings.github-pair, settings.github-unpair and github.test; 68 since PLAN V0-2 moved voice.stt/voice.tts to the voice socket; 74 since PLAN PROV1 added providers.set, providers.remove and providers.test (born canonical, no legacy aliases); 75 since PLAN CHAT-REORDER added chat.order (born canonical, no legacy aliases); 76 since PLAN TOOL-LOSS added enforcement.unlock; 77 since PLAN CHAT-RENAME added chat.rename (born canonical, no legacy aliases)), the legacy chain in src/server.ts
 // is deleted, and dispatchWsMessage below owns parse/lookup/error mapping. publicError and
 // userMessage moved verbatim from src/server.ts into ./errors.ts (re-exported below) so
 // handlers-secrets.ts can share them without an import cycle.
 import { publicError, userMessage } from "./errors.js";
 import type { ClientMessage, ServerMessage } from "../../shared/protocol.js";
-import { handleAbort, handleDelete, handleEarlier, handleFork, handleList, handleNew, handleOpen, handleQueuedDelete, handleQueuedDeliverNow, handleQueuedSteerNow, handleResync, handleSubmit } from "./handlers-chat.js";
+import { handleAbort, handleDelete, handleEarlier, handleFork, handleList, handleNew, handleOpen, handleRename, handleQueuedDelete, handleQueuedDeliverNow, handleQueuedSteerNow, handleResync, handleSubmit } from "./handlers-chat.js";
 import { handleApiKeyCreate, handleApiKeyRevoke, handleApiKeysGet, handleChatOrder, handleFolderDelete, handleFolderMove, handleFolderOrder, handleFolderPin, handleFolderRename, handleWorkspaceAgentsGet, handleWorkspaceAgentsSave, handleWorkspaceConfig, handleWorkspaceGet } from "./handlers-folders.js";
 import { handleAnswer, handleDelegateCancel, handlePushAllowSet, handlePushDecide } from "./handlers-interactions.js";
 import { handleScheduleAdd, handleScheduleDelete, handleScheduleRun, handleScheduleToggle, handleSchedules } from "./handlers-schedules.js";
@@ -32,6 +32,7 @@ export const routes: Partial<{ [K in ClientMessage["type"]]: WsHandler<K> }> = {
 	"chat.earlier": handleEarlier,
 	"chat.delete": handleDelete,
 	"chat.list": handleList,
+	"chat.rename": handleRename,
 	"schedule.list": handleSchedules,
 	"schedule.add": handleScheduleAdd,
 	"schedule.delete": handleScheduleDelete,

@@ -288,7 +288,8 @@ body.resizing { cursor: col-resize; user-select: none; }
 /* main column: a slim header, a transcript that scrolls edge to edge, and a composer. All three share one centred column (--col). */
 #main { --col: 48rem; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; }
 #top { flex: 0 0 auto; display: flex; align-items: center; gap: .35rem; height: 3.25rem; padding: 0 .9rem 0 1.5rem; border-bottom: 1px solid var(--line); }
-#title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-title); }
+#title { cursor: text; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-title); }
+#title input { font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: var(--r-xs); padding: 0 6px; width: 100%; box-sizing: border-box; }
 /* connection state: a coloured dot and short text. app.js sets data-state to ok, off or error (public/status-view.js). */
 #status { flex: 0 1 auto; min-width: 0; margin-left: .5rem; margin-right: auto; display: flex; align-items: center; gap: .45rem; color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #status::before { content: ""; flex: none; width: .5rem; height: .5rem; border-radius: var(--r-round); background: var(--faint); }
