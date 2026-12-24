@@ -295,3 +295,14 @@ export const handleDelete: WsHandler<"chat.delete"> = async (ctx, socket, msg) =
 export const handleList: WsHandler<"chat.list"> = async (ctx, socket, msg) => {
 	socket.send(await socket.chatList());
 };
+
+export const handleRename: WsHandler<"chat.rename"> = async (ctx, socket, msg) => {
+	const id = msg.conversationId;
+	if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !ctx.conversationIndex.get(id)) return sendResult(socket, false, { error: "Chat not found." });
+	const title = typeof msg.title === "string" ? msg.title.trim().slice(0, 80) : "";
+	if (!title) return sendResult(socket, false, { error: "Title cannot be empty." });
+	ctx.titles[String(id)] = title;
+	saveTitles(ctx.config.dataDir, ctx.titles, ctx.backend);
+	sendResult(socket, true);
+	socket.send(await socket.chatList());
+};

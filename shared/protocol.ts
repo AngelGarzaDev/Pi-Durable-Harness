@@ -64,6 +64,8 @@ export type ClientMessage =
 	| { type: "folder.order"; folders: string[] } & RequestMeta
 	// Full root-chat order within one folder after a drag (sidebar, PLAN CHAT-REORDER). Born canonical, no legacy alias. Forks are not listed (they follow their parent); the main chat is never listed (it stays last).
 	| { type: "chat.order"; folder: string; chats: number[] } & RequestMeta
+	// Rename one chat from the header (PLAN CHAT-RENAME): sets the app-side title keyed by conversation id. Born canonical, no legacy alias. Display-only; children excluded nowhere (titles are keyed the same for every chat).
+	| { type: "chat.rename"; conversationId: number; title: string } & RequestMeta
 	| { type: "workspace.agents-get"; folder: string } & RequestMeta
 	| { type: "workspace.agents-save"; folder: string; text: string } & RequestMeta
 	// Delete one workspace folder: its files on the runner, its chats hidden, its saved settings dropped. Needs re-auth.
