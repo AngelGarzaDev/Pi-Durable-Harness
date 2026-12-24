@@ -96,7 +96,7 @@ Follow-up to the 2026-12-24 harness loop incident (NOTES, PR #689 researcher ver
   - Acceptance: new tests fail before and pass after; full gate vs 23/39 exact; independent reviewer verdict recorded first in NOTES.md; CI typecheck+test green on pinned head. Done: PR #694 merged f0936ee387f28eab0065bdfeac1aba1516abcc98 (impl 70005ec, reviewer fixes 0486b97, pinned 0e5d12857ebd741af194a17a1ef5fce8bcdbb64e, CI test+compose-config green; gate 2529=2467/23/39).
   - Follow-up (not this card): mid-stream loop watcher that aborts generation when a repeated-line run explodes; needs tuning decisions (thresholds, false-positive cost) — revisit after LOOP-SCRUB lands.
 
-## Conversation-view working box minimized by default (WORKMIN) [~] agent_b agent/b-work-min-conv
+## Conversation-view working box minimized by default (WORKMIN) [x] agent_b agent/b-work-min-conv — MERGED PR #699 (merge 2d42c98199ee62e5e5d8345f36cdd61121a2aa2d, pinned 15c29e0a8c48848204816f99dc10c94f5706ca67, CI green)
 - Depends on: nothing.
 - Needs: owner voice request 2026-12-24 (when in conversation view the current activity box should be minimized); public/app.js resetWorkingTimer and showWorkingDetail reset workingDetailOpen=true (WORK-1); showFilterMode defaults to everything; boxesExpandedByDefault(mode) is true only in everything mode.
 - Build: workingDetailOpen default follows view mode via boxesExpandedByDefault(showFilterMode) in resetWorkingTimer, showWorkingDetail idle reset, applyShowFilter and setShowFilter (plus renderWorkingDetail on switch/apply); manual click toggle unchanged. Update tests/working-detail-ui.test.ts pins from WORK-1 to WORKMIN.
