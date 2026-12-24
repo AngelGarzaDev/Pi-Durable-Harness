@@ -84,6 +84,28 @@ export function folderActivityState(groupChats, workingById, attentionById) {
 	return null;
 }
 
+// FOLDER-ACTIVITY (owner 2026-12-24): one entry PER affected chat in a folder group, in group
+// order: {chat, kind, label} with kind "attention" when the chat waits on the user, else
+// "working" when it is working. Per-chat precedence mirrors the chat rows (a parked chat is
+// usually still labelled working, but shows its attention marker); unlike folderActivityState
+// the precedence is per chat, never folder-wide. [chat, isChild] pairs or plain chats.
+export function folderActivityChats(groupChats, workingById, attentionById) {
+	if (!Array.isArray(groupChats)) return [];
+	const out = [];
+	for (const entry of groupChats) {
+		const c = Array.isArray(entry) ? entry[0] : entry;
+		if (!c || typeof c !== "object") continue;
+		const attention = attentionLabelFor(attentionById, c.id);
+		if (attention) {
+			out.push({ chat: c, kind: "attention", label: attention });
+			continue;
+		}
+		const working = workingLabelFor(workingById, c.id);
+		if (working) out.push({ chat: c, kind: "working", label: working });
+	}
+	return out;
+}
+
 // QN1: label for a chat's pending-attention entry (parked question/push from the server attention
 // map), or null when nothing is waiting. The entry shape is { questions: [...], pushes: [...] };
 // `true` is tolerated as a bare waiting flag. Odd shapes never throw.
