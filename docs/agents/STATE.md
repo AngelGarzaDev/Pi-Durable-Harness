@@ -1,5 +1,13 @@
 # STATE
 
+## agent_b (2026-12-24) — ANSWER-CAP in flight (branch agent/b-answer-cap, claimed a2b23c4 on origin/agent/shared-claims)
+
+- Current task: CACHE card ANSWER-CAP (docs/agents/cards/CACHE.md lines 39-44; bug docs/bugs/delegate-answer-hidden-by-elision.md, severity low). Build per card: DELEGATE_MAX_ANSWER_CHARS 12000 -> 11500 with a comment that it must stay below CCR_ELIDE_CHARS with room for the closing line. Test-first in tests/delegate-tool.test.ts (capAnswer + elideLargeToolResults: 15000 and 900000 char answers reach the parent as text, 11400 unchanged, constants-collision pin).
+- In flight: none — reviewer APPROVE-WITH-NOTES recorded first in NOTES, lead fixes applied (cap+100 collision pin, direct capAnswer import); full gate 2417=2359/22/36 exact baseline. Next: commit fixes+docs, push agent/b-answer-cap, PR, pinned CI green, merge, closeout (tick PLAN ANSWER-CAP, bug Fixed-in PR, STATE CLOSED), release claim a2b23c4; then NOTE-MARKER, RULES-RESTART last.
+- How to run/test: in .worktrees/agent_b — targeted node --import tsx --test tests/delegate-tool.test.ts plus bc-* suites touching elision; full npm test vs 22 known container baseline (2416 tests at MCP-KEEP closeout). Typecheck CI-authoritative (no local tsc).
+- Known failures: none new (22 container-baseline fails only).
+- Needs the user: nothing new. Standing: merges deploy nothing, owner redeploys by hand; prod 8787/8790 untouched; DOC-SIZES archive debt stands (unchecked PLAN item, not bundled).
+
 ## agent_b (2026-12-24) — MCP-KEEP CLOSED (PR #656 merged 4a3f5e30c6b725e68d795e4ec1d7ee921cb00637, pinned c5c9f142199b652d830e0c71dc5268ab361b67f6, CI green; closeout in this PR)
 
 - Current task: CACHE card MCP-KEEP (docs/agents/cards/CACHE.md lines 33-38; bug docs/bugs/mcp-restart-hides-tools.md, severity low). Build per card: mcp.ts stopOne(name, keepTools) skips the uninstall during a restart (startOne/startBuiltin pass true); uninstall live.extension in the catch blocks so a failed restart still removes the tools. Test-first in tests/mcp-restart.test.ts (startGate helper).
