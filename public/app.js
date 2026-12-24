@@ -26,7 +26,7 @@ import { orderFolderGroups } from "./folder-pins.js";
 import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, settingsFolderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./views/sidebar-view.js";
 import { tryLocalGet, tryLocalSet } from "./storage-parse.js";
 import { anchoredScrollTop, followAfterScroll, followAfterResize, shouldLoadEarlier } from "./scroll-follow.js";
-import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "./views/working-view.js";
+import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, folderActivityChats, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "./views/working-view.js";
 import { tabActivityState, tabTitle, iconHref } from "./views/tab-view.js";
 import { statusState } from "./views/status-view.js";
 import { forgetDismissedFor, messageDuration, noticeAction, noticeKey } from "./views/message-view.js";
@@ -2037,13 +2037,12 @@ function renderChats(chats, granted, pinned, chatOrder) {
 			const isCollapsed = hasFolder && !searching && appState.collapsed.has(group.folder);
 			// Which rows this group will actually render.
 			const groupVisible = isCollapsed ? { pairs: [], hidden: group.chats.length } : visibleChatPairs(group.chats, appState.openId, searching || appState.expanded.has(group.folder));
-			// Folder header gets ONE aggregated indicator next to the folder name (FSPIN1), but only
-			// when the folder is collapsed: a spinning ring while any chat in the folder is working,
-			// a blinking dot when any chat waits for the user's input (attention wins, open chat
-			// included) — expanded folders already show each chat's own row marker.
-			const workingChats = folderWorkingChats(group.chats, appState.workingById);
-			const waitingChats = folderAttentionChats(group.chats, appState.attentionById);
-			const activityState = folderActivityState(group.chats, appState.workingById, appState.attentionById);
+			// Folder header gets ONE indicator PER affected chat next to the folder name
+			// (FOLDER-ACTIVITY, owner 2026-12-24), but only when the folder is collapsed: a
+			// spinning ring for each working chat, a blinking dot for each chat waiting on
+			// the user (per-chat attention wins over working for the same chat; expanded
+			// folders already show each chat's own row marker).
+			const activityChats = folderActivityChats(group.chats, appState.workingById, appState.attentionById);
 			if (hasFolder) {
 				const row = document.createElement("div");
 				row.className = "folder-row";
@@ -2062,22 +2061,16 @@ function renderChats(chats, granted, pinned, chatOrder) {
 				fname.className = "chat-title";
 				fname.textContent = (isCollapsed ? "▸ " : "▾ ") + (folderLabelText(group.folder) ?? "");
 				h.append(fname);
-				if (isCollapsed && activityState === "attention") {
-					const dot = document.createElement("span");
-					dot.className = "folder-attention-dot";
-					const label = "Waiting for your input: " + waitingChats.map((c) => (c.title || "Chat") + " \u2014 " + attentionLabelFor(appState.attentionById, c.id)).join("; ");
-					dot.title = label;
-					dot.setAttribute("aria-hidden", "true");
+				if (isCollapsed && activityChats.length) {
+					for (const activity of activityChats) {
+						const dot = document.createElement("span");
+						dot.className = activity.kind === "attention" ? "folder-attention-dot" : "folder-working-spinner";
+						dot.title = (activity.chat.title || "Chat") + " \u2014 " + activity.label;
+						dot.setAttribute("aria-hidden", "true");
+						h.append(dot);
+					}
+					const label = activityChats.map((activity) => (activity.chat.title || "Chat") + " \u2014 " + activity.label).join("; ");
 					h.setAttribute("aria-label", (folderLabelText(group.folder) ?? "") + ", " + label);
-					h.append(dot);
-				} else if (isCollapsed && activityState === "working") {
-					const dot = document.createElement("span");
-					dot.className = "folder-working-spinner";
-					const label = workingChats.map((c) => (c.title || "Chat") + " \u2014 " + workingLabelFor(appState.workingById, c.id)).join("; ");
-					dot.title = label;
-					dot.setAttribute("aria-hidden", "true");
-					h.setAttribute("aria-label", (folderLabelText(group.folder) ?? "") + ", " + label);
-					h.append(dot);
 				}
 				h.title = "/workspace/" + group.folder + " · " + group.chats.length + " chat(s)";
 				h.onclick = () => {
