@@ -2,7 +2,7 @@
 
 Finished Nov-Dec 2026 sections and done cards are archived read-only in docs/agents/archive/PLAN-2026-11-and-12.md.
 
-## (found while working) STEER-OUTLINE: remove dashed outline from steered transcript boxes [~] agent_b agent/b-steer-outline
+## (found while working) STEER-OUTLINE: remove dashed outline from steered transcript boxes [x] agent_b agent/b-steer-outline — MERGED PR #685 (merge 5a81e2f778e0b486fef41e0b921cfb03b0064a3c, pinned 917e06a416e565424eae50636fa01491728ff984, CI green)
 
 Owner report 2026-12-24, verbatim: "When I do a steer the box appears with a an outline. The outline is made of broken/checkered lines. It's not consistent with the rest of the theme. Remove that outline." Build: remove the `.entry > .kind-steer` outline rule in `public/app.css` (line598 at investigation: `outline: 1px dashed var(--k-steer); outline-offset: 2px;`) — the broken/checkered dashed outline. Keep the inner solid body border (:465) and fold dashed styles (:436/:439) untouched. Update `tests/kind-tags.test.ts:90` pin from asserting the outline exists to asserting its absence. Acceptance: targeted kind-tags+align-fix green; full gate vs 23/39; independent reviewer; PR + pinned CI green + merge + closeout tick.
 
