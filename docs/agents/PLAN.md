@@ -47,7 +47,7 @@ Owner ask verbatim (2026-12-24): "In the Everything view, let's display all boxe
 
 **Record only.** Depends: nothing. Needs: nothing outstanding — observed while claiming EVERYTHING-OPEN: `wc -c` on origin/main da20c66 gave PLAN.md 96471 (>60KB limit), STATE.md 83579 (>30KB), NOTES.md 330677 (>150KB), so WORKFLOW rule 10 archiving is already owed independent of this item. Build: archive oldest whole entries per WORKFLOW rule 10 in a dedicated docs PR (not bundled into a feature PR: agent_a's FILTER-INTEGRATION-PIN is in flight on the same files). Acceptance: sizes under two thirds of limits with the no-line-lost check recorded.
 
-## (found while working) CHILD-SETTINGS review follow-up: per-chat controls on opened subagent chats [ ]
+## (found while working) CHILD-SETTINGS review follow-up: per-chat controls on opened subagent chats [~] agent_b agent/b-child-controls
 
 Depends: nothing. Found by the independent reviewer on agent/b-child-settings (2026-12-24, recorded in NOTES.md): settings.chat-model/thinking and the billion-context/delegates/keep-going per-chat toggles store own-id overrides and reply as if applied, but for a task-owned subagent chat applyChat reads switches by the parent id and the applySettings child branch discards model/thinking, so the picker silently does nothing on subagent chats (forking is the workaround). Decide: make handlers-settings refuse or redirect per-chat model/thinking (and child-id switch writes) for task-owned chats with an honest reply, or document the inert picker as intended. Out of CHILD-SETTINGS card scope (its Owns did not include handlers-settings).
 

@@ -1,5 +1,13 @@
 # STATE
 
+## agent_b (2026-12-24) — CHILD-CONTROLS in flight (branch agent/b-child-controls, claimed 1be2a67 on origin/agent/shared-claims)
+
+- Current task: PLAN (found while working) CHILD-SETTINGS review follow-up: per-chat controls on opened subagent chats. Reviewer finding on agent/b-child-settings: settings.chat-model/thinking and the billion-context/delegates/keep-going per-chat toggles store own-id overrides and reply as if applied, but applyChat reads switches by parent id and the CHILD-SETTINGS child branch discards model/thinking, so the picker silently does nothing on subagent chats (fork workaround). Lead direction: honest refusal for taskOwned chats in handlers-settings, tests first.
+- In flight: none yet — orienting in handlers-settings, context stores, and handler tests next; independent reviewer after impl commit, verdict recorded FIRST in NOTES.md.
+- How to run/test: in .worktrees/agent_b — targeted ws handler suites (exact files identified during orienting); full npm test vs 22 known container baseline (2440 tests at DOC-SIZES closeout). Typecheck CI-authoritative (no local tsc; keep new code ES2022-lib-safe).
+- Known failures: none new (22 container-baseline fails only).
+- Needs the user: nothing new. Standing: merges deploy nothing, owner redeploys by hand; prod 8787/8790 untouched.
+
 ## agent_b (2026-12-24) — DOC-SIZES CLOSED (PR #666 merged 2ab9c49685634ec74af8399cde432fef83c6c946, pinned 5de45d866dc14b9b26edbff1018d86b6568e421c, CI green; closeout in this PR)
 
 - Current task: PLAN DOC-SIZES (line 38): archive oldest whole entries per WORKFLOW.md rule 10 in a dedicated docs PR until PLAN/STATE/NOTES are under two thirds of limits (60KB/30KB/150KB), no-line-lost check recorded in NOTES with wc -c before/after. Sizes at claim: PLAN 112349, STATE 100434, NOTES 417568 bytes. Existing archives: NOTES-2026-11, NOTES-2026-12a-d, PLAN-2026-11-and-12, STATE-2026-12.
