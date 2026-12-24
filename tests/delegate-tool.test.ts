@@ -18,10 +18,8 @@ import { KeepGoingSettings, keepGoingExtension } from "../src/agent/keep-going-h
 import { DELEGATE_ROLES, DELEGATE_ROLE_SPECS } from "../src/extensions/delegate/roles.ts";
 import { delegateBudgetExtension } from "../src/extensions/delegate/budget.ts";
 import type { DelegateBudgetRecord } from "../src/extensions/delegate/settings.ts";
-import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_CONTINUE_TOOL_NAME, DELEGATE_RESULT_ENTRY_KIND, DELEGATE_TOOL_NAME, DelegateCancelledSignal, DelegateLimiter, capDetailTask, childAnswerText, createDelegateTool, createDelegateTools, delegateLimitText, delegateReportText, delegateWaitText, findDelegateReceipt, foregroundCancelKey, foregroundDelegateText, requestDelegateCancel, runningSubagents } from "../src/extensions/delegate/tool.ts";
-import * as delegateToolModule from "../src/extensions/delegate/tool.ts";
+import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_CONTINUE_TOOL_NAME, DELEGATE_RESULT_ENTRY_KIND, DELEGATE_TOOL_NAME, DelegateCancelledSignal, DelegateLimiter, capDetailTask, capAnswer, childAnswerText, createDelegateTool, createDelegateTools, delegateLimitText, delegateReportText, delegateWaitText, findDelegateReceipt, foregroundCancelKey, foregroundDelegateText, requestDelegateCancel, runningSubagents } from "../src/extensions/delegate/tool.ts";
 import { CCR_ELIDE_CHARS, elideLargeToolResults } from "../src/extensions/billion-context/nudge.ts";
-const capAnswerFn = (delegateToolModule as unknown as { capAnswer?: (answer: string, childId: number | string) => string }).capAnswer;
 
 // A stand-in for a parent-enabled extension (browser/github/MCP/...): the child must inherit it.
 const extraExtension = defineExtension({
@@ -221,9 +219,7 @@ test("delegate: answers over the cap are truncated with a pointer to the child c
 });
 
 test("ANSWER-CAP: capped long answers pass elision as text, not a placeholder", () => {
-	assert.equal(typeof capAnswerFn, "function", "capAnswer is exported for the elision pipeline test");
-	const capAnswer = capAnswerFn!;
-	assert.ok(DELEGATE_MAX_ANSWER_CHARS < CCR_ELIDE_CHARS, "answer cap stays below the elision threshold so the constants cannot collide");
+	assert.ok(DELEGATE_MAX_ANSWER_CHARS + 100 < CCR_ELIDE_CHARS, "answer cap plus closing-line room stays below the elision threshold so the constants cannot collide");
 	const asToolResult = (text: string) => {
 		const entry: any = { id: 1, conversationId: 1, kind: "pi.tool", model: [{ role: "toolResult", toolCallId: "t1", toolName: "delegate", content: [{ type: "text", text }], timestamp: 0 }] };
 		return { entry, message: structuredClone(entry.model[0]) };

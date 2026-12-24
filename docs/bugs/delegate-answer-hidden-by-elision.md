@@ -1,6 +1,6 @@
 # Bug: Long subagent answers are hidden from the parent by elision
 
-- **Status:** fixed 2026-12-24 on branch agent/b-answer-cap — verified by the ANSWER-CAP test in tests/delegate-tool.test.ts plus delegate-tool + bc-search-nudge suites 72/72; full gate and PR recorded at closeout
+- **Status:** fixed 2026-12-24 on branch agent/b-answer-cap — verified by the ANSWER-CAP test in tests/delegate-tool.test.ts plus delegate-tool + bc-search-nudge suites 72/72; full npm test 2417 = 2359 pass / 22 fail / 36 skipped exact baseline; PR number recorded at closeout
 - **Reported:** 2026-12-24 by agent_b (CACHE card ANSWER-CAP checked at main 69ab368e on 2026-12-23, docs/agents/cards/CACHE.md)
 - **Severity:** low — every truncated subagent answer costs the parent an extra round to read the child chat; no wrong results, rounds only (not cache).
 - **Area:** src/extensions/delegate/tool.ts (DELEGATE_MAX_ANSWER_CHARS, capAnswer); src/extensions/billion-context/nudge.ts (CCR_ELIDE_CHARS, elideLargeToolResults)
@@ -27,8 +27,8 @@ Two independently owned constants sat at exactly the same value with no margin f
 
 - tests/delegate-tool.test.ts ANSWER-CAP test: 15,000 and 900,000 character answers through capAnswer and elideLargeToolResults reach the parent as capped text with the closing pointer, not a placeholder; capped lengths stay at or under CCR_ELIDE_CHARS; an 11,400 character answer is unchanged through both; DELEGATE_MAX_ANSWER_CHARS < CCR_ELIDE_CHARS pin fails if either constant changes so they collide again.
 - delegate-tool + bc-search-nudge suites: 72/72 pass, exit 0.
-- Full npm test vs the 22 known container fails: run before merge, counts recorded in Resolution at closeout.
+- Full npm test: 2417 tests = 2359 pass / 22 fail / 36 skipped — exactly the known container baseline, no new failures.
 
 ## Resolution
 
-- 2026-12-24 — fixed on branch agent/b-answer-cap. Independent reviewer verdict and full-gate counts are recorded in docs/agents/NOTES.md; this section gains the merged PR number at closeout.
+- 2026-12-24 — fixed on branch agent/b-answer-cap (merged PR number recorded here at closeout). Independent reviewer verdict APPROVE-WITH-NOTES (recorded first in docs/agents/NOTES.md, 2026-12-24). Lead fixes: collision pin strengthened to cap + 100 < CCR_ELIDE_CHARS (closing-line room) and the test now imports capAnswer directly (duplicate namespace import removed). Remaining LOWs accepted as recorded in NOTES (cloned-entry test fidelity per bc precedent; background reporter path out of card scope). Full gate 2417 = 2359/22/36 exact baseline.
