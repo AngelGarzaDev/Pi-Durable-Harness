@@ -293,13 +293,21 @@ function digitKey(line: string): string {
 export function scrubLoopInText(text: string, refLabel?: string): string {
 	const where = refLabel ? " (" + refLabel + ")" : "";
 	const lines = text.split("\n");
+	const fenced: boolean[] = [];
+	let inFence = false;
+	for (const l of lines) {
+		const fence = /^\s*```/.test(l);
+		fenced.push(inFence || fence);
+		if (fence) inFence = !inFence;
+	}
+	const keys = text.length > LOOP_GIANT_CHARS ? lines.map(digitKey) : [];
 	const out: string[] = [];
 	let i = 0;
 	while (i < lines.length) {
 		const line = lines[i] as string;
-		if (/^\s*<acp ref="m\d+"\/>\s*$/.test(line)) {
+		if (!fenced[i] && /^\s*<acp ref="m\d+"\/>\s*$/.test(line)) {
 			let j = i + 1;
-			while (j < lines.length && /^\s*<acp ref="m\d+"\/>\s*$/.test(lines[j] as string)) j++;
+			while (j < lines.length && !fenced[j] && /^\s*<acp ref="m\d+"\/>\s*$/.test(lines[j] as string)) j++;
 			const run = j - i;
 			out.push(line);
 			if (run >= LOOP_MIN_REF_RUN) out.push("[billion-context] Loop scrubber: collapsed " + (run - 1) + " repeated bare acp ref lines in this request view" + where + "; the transcript entry keeps the original text (acp_retrieve it if needed).");
@@ -307,10 +315,10 @@ export function scrubLoopInText(text: string, refLabel?: string): string {
 			i = j;
 			continue;
 		}
-		if (text.length > LOOP_GIANT_CHARS && line.trim() !== "") {
-			const key = digitKey(line);
+		if (text.length > LOOP_GIANT_CHARS && !fenced[i] && line.trim() !== "") {
+			const key = keys[i] as string;
 			let j = i + 1;
-			while (j < lines.length && (lines[j] as string).trim() !== "" && digitKey(lines[j] as string) === key) j++;
+			while (j < lines.length && !fenced[j] && (lines[j] as string).trim() !== "" && keys[j] === key) j++;
 			const run = j - i;
 			if (run >= LOOP_MIN_REPEAT_RUN) {
 				out.push(line);

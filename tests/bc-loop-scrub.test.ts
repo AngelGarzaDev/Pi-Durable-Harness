@@ -70,6 +70,33 @@ test("loop scrubber hook wiring: a degenerated assistant entry reaches the provi
 	assert.doesNotMatch(sent, /m00559/, "last fake ref of the run is gone from the provider view");
 });
 
+test("loop scrubber boundaries: exact thresholds collapse, one below does not", () => {
+	const exact8 = bareRefs(700, 8).join("\n");
+	const padding = "p".repeat(12500);
+	const exact30 = [padding, ...Array.from({ length: 30 }, (_, i) => `repeated value ${2000 + i} with identical wording`)].join("\n");
+	const under29 = [padding, ...Array.from({ length: 29 }, (_, i) => `repeated value ${3000 + i} with identical wording`)].join("\n");
+	const messages = [
+		assistant([{ type: "text", text: exact8 }], 0),
+		assistant([{ type: "text", text: exact30 }], 1),
+		assistant([{ type: "text", text: under29 }], 2),
+		assistant(bareRefs(800, 12).join("\n"), 3),
+	];
+	const out: any[] = scrubLoopText(messages, entriesFor(messages)) as any[];
+	assert.match(out[0].content[0].text, /Loop scrubber: collapsed 7 repeated/);
+	assert.match(out[1].content[0].text, /Loop scrubber: collapsed 29 repeated/);
+	assert.equal(out[2].content[0].text, under29, "29 repeats in a giant block stay (threshold is 30)");
+	assert.match(out[3].content, /Loop scrubber: collapsed 11 repeated/, "string-content assistant collapses above threshold");
+});
+
+test("loop scrubber: fenced ref examples are untouched, runs after the fence still collapse", () => {
+	const fencedText = ["```", ...bareRefs(900, 10), "```", "after the fence"].join("\n");
+	const afterText = ["```", "example", "```", ...bareRefs(950, 10)].join("\n");
+	const messages = [assistant([{ type: "text", text: fencedText }], 0), assistant([{ type: "text", text: afterText }], 1)];
+	const out: any[] = scrubLoopText(messages, entriesFor(messages)) as any[];
+	assert.equal(out[0].content[0].text, fencedText, "fenced example refs untouched");
+	assert.match(out[1].content[0].text, /Loop scrubber: collapsed 9 repeated/, "run after closing fence collapses");
+});
+
 test("loop scrubber source pin: wired after scrubRawToolCallText and before elideLargeToolResults in beforeRequest", () => {
 	const src = fs.readFileSync(new URL("../src/extensions/billion-context/nudge.ts", import.meta.url), "utf8");
 	const rawAt = src.indexOf("scrubRawToolCallText(tagMessageRefs");
