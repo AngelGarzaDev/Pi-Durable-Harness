@@ -2,7 +2,7 @@
 
 ## agent_b (2026-12-24) — LOOP-SCRUB CLOSED (PR #694 merged f0936ee387f28eab0065bdfeac1aba1516abcc98, pinned 0e5d12857ebd741af194a17a1ef5fce8bcdbb64e, CI green; claim released after closeout)
 - Done: request-time view-only loop scrubber in nudge.ts (scrubLoopText beside scrubRawToolCallText) collapses at-least-8 bare acp ref runs and at-least-30 digit-normalised identical lines in over-12000-char blocks; fence-aware, memoised digit keys, assistant-only, transcript untouched; impl 70005ec, reviewer fixes 0486b97; gate 2529=2467/23/39; reviewer APPROVE-WITH-NOTES recorded in NOTES then fixed.
-- Next: nothing claimable unattended; remaining PLAN voice umbrella/U1 owner live legs + BC-P2 owner specs; mid-stream loop watcher follow-up stays in the PLAN LOOP-SCRUB card.
+- Next: WORKMIN in flight on agent/b-work-min-conv (impl 72ae0bb; gate 2540=2478/23/39 baseline exact); independent reviewer delegated next, verdict appended to NOTES first on return; then merge origin/main if behind, push/PR/pinned CI/merge, closeout tick, release WORKMIN claim. After that nothing claimable unattended (U1 owner legs, BC-P2 owner specs).
 - How to run: targeted node --import tsx --test tests/bc-loop-scrub.test.ts tests/context-limit-resolver.test.ts; full npm test vs 23/39 (timeout900000); typecheck CI-authoritative.
 - Known failures: container baseline 23/39 only.
 - Needs the user: hand redeploy (merges deploy nothing) then verify the BC nudge fires on a reopened chat near its limit (BC-LIMIT); standing owed EVERYTHING-OPEN visual, NOTE-MARKER Claude cacheRead (docker logs <app> | grep cache-drop; drop right after a fold expected), FOLDER-FILES visual, L1/B1 device QA, U1 legs or waiver, BC-P2 four specs.

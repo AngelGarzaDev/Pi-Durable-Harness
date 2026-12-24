@@ -476,7 +476,7 @@ document.getElementById("notice")?.addEventListener("click", dismissNotice);
 function resetWorkingTimer() {
 	appState.workingSince = null;
 	if (appState.workingTimer !== null) { clearInterval(appState.workingTimer); appState.workingTimer = null; }
-	appState.workingDetailOpen = true; // WORK-1: a new chat starts with the working detail shown
+	appState.workingDetailOpen = boxesExpandedByDefault(showFilterMode); // WORKMIN: default follows view mode
 	workingElapsedEl.textContent = "";
 	// Conversation change is this function's only call site (the view handler), so a switch
 	// of chat also ends any voice conversation: it must not listen or speak in the new chat.
@@ -527,7 +527,7 @@ function renderWorkingDetail() {
 function showWorkingDetail(detail, busy) {
 	appState.lastWorkingDetail = detail;
 	appState.lastWorkingBusy = busy;
-	if (!busy) appState.workingDetailOpen = true; // WORK-1: the next run starts with the detail shown again
+	if (!busy) appState.workingDetailOpen = boxesExpandedByDefault(showFilterMode); // WORKMIN: next run default follows view mode
 	renderWorkingDetail();
 }
 
@@ -1215,11 +1215,15 @@ function paintShowFilter() {
 function applyShowFilter(chatId) {
 	showFilterChatId = chatId;
 	showFilterMode = readShowMode(localStorage, chatId);
+	appState.workingDetailOpen = boxesExpandedByDefault(showFilterMode); // WORKMIN: stored mode default
+	renderWorkingDetail();
 	paintShowFilter();
 }
 function setShowFilter(mode) {
 	showFilterMode = normalizeShowMode(mode);
 	if (showFilterChatId !== null && showFilterChatId !== undefined) writeShowMode(localStorage, showFilterChatId, showFilterMode);
+	appState.workingDetailOpen = boxesExpandedByDefault(showFilterMode); // WORKMIN: mode switch resets to the new mode default
+	renderWorkingDetail();
 	paintShowFilter();
 	refollowAfterLayout();
 	updateJumpHere();
