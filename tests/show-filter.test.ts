@@ -105,13 +105,15 @@ test("FILTER-INTEGRATION-PIN: paint target, mode mapping and renderer kinds matc
 	const buttonModes = [...html.matchAll(/data-show="([^"]+)"/g)].map((m) => m[1]);
 	assert.deepEqual(buttonModes, SHOW_MODES, "data-show buttons match SHOW_MODES exactly");
 
-	// Paint target identity: out is #transcript, imported from state.js, and paintShowFilter paints only onto out.
+	// Paint target identity: out is #transcript, imported from state.js, and paintShowFilter paints the show-* classes onto out.
 	assert.match(state, /export const out = document\.getElementById\("transcript"\)/, "out is the #transcript element (state.js)");
 	assert.match(html, /id="transcript"/, "the transcript element exists in index.html");
 	assert.match(app, /import \{[^}]*\bout\b[^}]*\} from "\.\/state\.js"/s, "app.js imports out from state.js");
 	const paintStart = app.indexOf("function paintShowFilter()");
 	assert.ok(paintStart >= 0, "paintShowFilter exists in app.js");
-	const paint = app.slice(paintStart, app.indexOf("function applyShowFilter", paintStart));
+	const paintEnd = app.indexOf("function applyShowFilter", paintStart);
+	assert.ok(paintEnd > paintStart, "paintShowFilter body ends before applyShowFilter");
+	const paint = app.slice(paintStart, paintEnd);
 	assert.match(paint, /out\.classList\.remove\("show-everything", "show-conversation", "show-problems"\)/, "paint clears every show-* class from out");
 	assert.match(paint, /out\.classList\.add\(showFilterClass\(showFilterMode\)\)/, "paint adds the mapped show class to out");
 
@@ -130,8 +132,7 @@ test("FILTER-INTEGRATION-PIN: paint target, mode mapping and renderer kinds matc
 	assert.deepEqual(problemsAlwaysHidden, ["answer", "fold", "note", "spoken", "steer", "thinking", "you"], "problems always-hide list");
 
 	// Conditional problems rules (work/event already exact-pinned above; pin the rest here).
-	assert.match(css, /#transcript\.show-problems \.kind-subagent\[data-report-status="done"\]/, "problems hides finished subagent reports");
-	assert.match(css, /#transcript\.show-problems \.kind-subagent\[data-report-status="finished"\]/, "problems hides finished subagent reports (finished status)");
+	assert.match(css, /#transcript\.show-problems \.kind-subagent\[data-report-status="done"\],\n#transcript\.show-problems \.kind-subagent\[data-report-status="finished"\] \{ display: none; \}/, "problems hides finished subagent reports (done and finished statuses)");
 	assert.match(css, /#transcript\.show-conversation \.live-entry, #transcript\.show-problems \.live-entry \{ display: none; \}/, "live wrapper hidden in both filtered modes");
 	assert.doesNotMatch(css, /#transcript\.show-everything/, "everything mode has no CSS hide rules by design");
 
@@ -146,6 +147,7 @@ test("FILTER-INTEGRATION-PIN: paint target, mode mapping and renderer kinds matc
 	// error ancestry: error rows are buffered inside kind-work runs, so conversation mode hides them via the run row (and problems keeps them via run-has-error).
 	assert.match(app, /run\.className = "run kind-work"/, "short work rows carry kind-work");
 	assert.match(app, /row\.className = "entry run-row kind-work"/, "run rows carry kind-work");
+	assert.match(app, /row\.className = "entry run-row kind-work" \+ \(summary\.errors > 0 \? " run-has-error" : ""\)/, "run rows carry run-has-error exactly when the run has errors");
 	assert.match(app, /classList\.add\("run-has-error"\)/, "failed short runs are marked run-has-error");
 	assert.match(app, /div\.className = "thinking kind-thinking"/, "live thinking carries kind-thinking (in the conversation hide list)");
 	assert.match(app, /div\.className = "assistant interim kind-note live-text"/, "live interim text carries kind-note (in the conversation hide list)");
