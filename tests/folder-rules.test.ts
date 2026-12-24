@@ -19,7 +19,6 @@ import { defaultSettings } from "../src/chats/settings.ts";
 import { composeInstructions } from "../src/chats/chat-instructions.ts";
 import { SPOKEN_RULE } from "../src/voice/spoken-rule.ts";
 import { KEEP_GOING_PROMPT } from "../src/agent/keep-going.ts";
-import { SPOKEN_RULE } from "../src/voice/spoken-rule.ts";
 import { freePort } from "./helpers/free-port.ts";
 
 // ---- unit ----
@@ -188,6 +187,27 @@ test("ensure: after a deleted file clears the rules, ensure stays known without 
 	assert.equal(await t.rules.ensure("notes"), true);
 	assert.equal(t.reads(), reads, "cleared folder is known, not re-read");
 });
+test("ensure: renaming an unknown folder onto a known name clears the stale target", async () => {
+	const t = countedRules({ a: "A rules", b: "B rules" });
+	assert.equal(await t.rules.ensure("b"), true);
+	assert.equal(t.rules.get("b"), "B rules");
+	const aText = t.fake.files.get("a");
+	assert.ok(aText);
+	t.fake.files.set("b", aText);
+	t.fake.files.delete("a");
+	t.rules.renameFolder("a", "b");
+	assert.equal(t.rules.get("b"), undefined, "stale target rules cleared");
+	assert.equal(await t.rules.ensure("b"), true);
+	assert.equal(t.rules.get("b"), "A rules", "ensure re-reads the file that moved in");
+});
+
+test("ensure: concurrent ensures for one folder share a single read", async () => {
+	const t = countedRules({ notes: "v1" });
+	const results = await Promise.all([t.rules.ensure("notes"), t.rules.ensure("notes"), t.rules.ensure("notes")]);
+	assert.deepEqual(results, [true, true, true]);
+	assert.equal(t.reads(), 1, "one read per folder per start even under concurrency");
+});
+
 
 test("apply path: keepInstructions omits instructions from configure while other settings apply", async () => {
 	const faux = fauxProvider();

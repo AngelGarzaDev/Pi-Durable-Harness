@@ -39,6 +39,7 @@ export class FolderRules {
 	// Folders read or set since start (RULES-RESTART): ensure() reads each folder at most once
 	// per start. A folder whose read failed is not marked, so the next ensure retries.
 	private readonly known = new Set<string>();
+	private readonly ensuring = new Map<string, Promise<boolean>>();
 
 	constructor(
 		private readonly deps: FolderRulesDeps,
@@ -73,11 +74,20 @@ export class FolderRules {
 	// Moves the cached rules and any legacy text to a folder's new name (folder rename). The text itself
 	// travels with the folder's files on the runner; this only re-keys the in-memory copies.
 	renameFolder(folder: string, newFolder: string): void {
-		if (this.known.delete(folder)) this.known.add(newFolder);
+		const wasKnown = this.known.delete(folder);
 		const cached = this.rules.get(folder);
 		if (cached !== undefined) {
 			this.rules.delete(folder);
 			this.rules.set(newFolder, cached);
+			this.known.add(newFolder);
+		} else if (wasKnown) {
+			// Known-empty source: the target name must not keep its previous folder rules.
+			this.rules.delete(newFolder);
+			this.known.add(newFolder);
+		} else {
+			// Unknown source: clear any stale target entry so ensure re-reads the moved file.
+			this.rules.delete(newFolder);
+			this.known.delete(newFolder);
 		}
 		if (this.legacy[folder] !== undefined) {
 			this.legacy[newFolder] = this.legacy[folder];
@@ -92,8 +102,18 @@ export class FolderRules {
 	// failed read keeps any previously cached rules (refresh semantics).
 	async ensure(folder: string): Promise<boolean> {
 		if (this.known.has(folder)) return true;
-		const result = await this.refresh(folder);
-		return result.error === undefined;
+		const pending = this.ensuring.get(folder);
+		if (pending) return pending;
+		const promise = (async () => {
+			const result = await this.refresh(folder);
+			return result.error === undefined;
+		})();
+		this.ensuring.set(folder, promise);
+		try {
+			return await promise;
+		} finally {
+			if (this.ensuring.get(folder) === promise) this.ensuring.delete(folder);
+		}
 	}
 
 	// Reads AGENTS.md again. A missing file with legacy text moves that text into AGENTS.md (one time). A runner

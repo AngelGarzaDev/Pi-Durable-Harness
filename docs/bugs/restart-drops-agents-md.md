@@ -1,6 +1,6 @@
 # Bug: A restart drops AGENTS.md from a chat on the first settings re-apply
 
-- **Status:** fixed 2026-12-24 on branch agent/b-rules-restart — verified by tests/folder-rules.test.ts (8 new tests), targeted suites 49/49, and full npm test 2438 = 2380 pass / 22 fail / 36 skipped exact baseline; PR number recorded at closeout
+- **Status:** fixed 2026-12-24 on branch agent/b-rules-restart — verified by tests/folder-rules.test.ts (10 new tests), targeted suites 51/51, and full npm test 2440 = 2382 pass / 22 fail / 36 skipped exact baseline; PR number recorded at closeout
 - **Reported:** 2026-12-24 by agent_b (CACHE card RULES-RESTART checked at main 69ab368e on 2026-12-23, docs/agents/cards/CACHE.md)
 - **Severity:** medium — after a restart, the first settings save or MCP reconnect in an unread folder rewrites working chats without their AGENTS.md rules until the next typed message; behavior silently wrong, no data loss.
 - **Area:** src/folders/folder-rules.ts (FolderRules); src/server.ts (effectiveInstructions, applyChat, applyToAll/applyFolder, startup applyChat(root)); src/agent/harness.ts (applySettings, openHarness resume)
@@ -24,7 +24,7 @@ Card check at main 69ab368e (above). Researcher map (background delegate, child 
 
 ## Cause
 
-FolderRules is in-memory and empty after a start; applyChat read it via effectiveInstructions without ensuring the folder had been read, and applySettings always overwrote instructions with no keep-stored option. separately, resume() inside openHarness scheduled unfinished runs against the bare-apply doc before server applyChat(root) could repair it.
+FolderRules is in-memory and empty after a start; applyChat read it via effectiveInstructions without ensuring the folder had been read, and applySettings always overwrote instructions with no keep-stored option. Separately, resume() inside openHarness scheduled unfinished runs against the bare-apply doc before server applyChat(root) could repair it.
 
 ## Fix
 
@@ -34,11 +34,11 @@ FolderRules is in-memory and empty after a start; applyChat read it via effectiv
 
 ## Verification
 
-- tests/folder-rules.test.ts (8 new tests): ensure reads an unknown folder once (found and missing-known-empty), set() marks known without a read and applies at once, runner failure returns false and retries next ensure, deleted file clears rules and stays known; applySettings with keepInstructions omits instructions while maxTurns/model still apply; server applyChat wiring pin (ensure, !isChild gate, keepInstructions); step-3 source-order pin (no resume in openHarness, resume after applyChat(root) in server.ts); step-3 bare-apply payload pin (generic instructions only).
-- Targeted: folder-rules + bootstrap + bugs-2026-12-11 + harness-settings = 49/49 pass, exit 0.
-- Full npm test: 2438 tests = 2380 pass / 22 fail / 36 skipped — exactly the known container baseline, no new failures.
+- tests/folder-rules.test.ts (10 new tests): ensure reads an unknown folder once (found and missing-known-empty), set() marks known without a read and applies at once, runner failure returns false and retries next ensure, deleted file clears rules and stays known, renaming an unknown folder onto a known name clears the stale target so ensure re-reads the moved file, concurrent ensures share one read; applySettings with keepInstructions omits instructions while maxTurns/model still apply; server applyChat wiring pin (ensure, !isChild gate, keepInstructions); step-3 source-order pin (no resume in openHarness, resume after applyChat(root) in server.ts); step-3 bare-apply payload pin (generic instructions only).
+- Targeted: folder-rules + bootstrap + bugs-2026-12-11 + harness-settings = 51/51 pass, exit 0.
+- Full npm test: 2440 tests = 2382 pass / 22 fail / 36 skipped — exactly the known container baseline, no new failures.
 - Step-3 limit recorded: a true behavioural openHarness test (unfinished run, reopen, observe first payload) is not feasible as-is (no faux-provider seam in openHarness; direct-Harness mid-flight reopen deadlocked previously in codemode.test.ts). The source-order + payload pins prove the hazard by construction against installed scheduler code; they cannot prove a provider request was actually sent.
 
 ## Resolution
 
-- 2026-12-24 — fixed on branch agent/b-rules-restart (merged PR number recorded here at closeout). Independent reviewer verdict recorded first in docs/agents/NOTES.md. Full gate 2438 = 2380/22/36 exact baseline.
+- 2026-12-24 — fixed on branch agent/b-rules-restart (merged PR number recorded here at closeout). Independent reviewer verdict APPROVE-WITH-NOTES (recorded first in docs/agents/NOTES.md, 2026-12-24). Lead fixes: renameFolder clears stale target entries (unknown/known-empty source), ensure in-flight dedup (one read per folder per start under concurrency), stale bootstrap resume comments updated, duplicate SPOKEN_RULE test import removed, Cause typo capitalised. Remaining LOWs accepted as recorded in NOTES (legacy-write known marking deferred persistence only; keepInstructions collateral on brand-new chats is the card trade; prune/resume window pre-existing class narrowed). Full gate 2440 = 2382/22/36 exact baseline.
