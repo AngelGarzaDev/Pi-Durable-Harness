@@ -97,6 +97,11 @@ Acceptance: tests/kind-tags.test.ts + tests/show-filter.test.ts updated pins pas
 
 CLOSED (agent_b): PR #707 merged 11144e3 pinned dfc3533 CI green; impl 6941cce, reviewer fixes b9df243; gate 2561=2499/23/39; NOTES archive NOTES-2026-12j (dfc3533) in same PR.
 
+## Unread indicator on collapsed folder rows (FOLDER-UNREAD) [~] agent_b agent/b-folder-unread
+- Depends on: none. Needs: owner report (unread chat in collapsed folder shows no unread icon on folder row); code facts: folderActivityChats (public/views/working-view.js) aggregates attention/working only; folder row (public/app.js) passes workingById+attentionById and maps dot attention/spinner only.
+- Build: folderActivityChats gains unreadById param -> per-chat kind "unread" (precedence attention > working > unread, plain-object/Map tolerant, null-safe); app.js folder row passes appState.unreadById, dot kind unread -> .folder-unread-dot; app.css .folder-unread-dot accent dot margin-left .45rem never-shrink. Tests tests/working-view.test.ts (helper units, source pins, CSS pin).
+- Acceptance: targeted working-view+sidebar-ui+css-tokens pass; full gate vs 23 fail/39 skipped baseline; independent reviewer recorded in NOTES.md; CI green.
+
 ## Billion-context BC-P2 defer items [ ]
 
 **BC-P2 defer:** block ops retire/restore/rewrite, acp_cache report, rich acp_status ranges, decompress extras/media refs, packs/surface-config. Do-not-translate list in the NOTES audit entry (wire codecs, persist/sync/rebuild, panel/handoff, lanes, external autoFold).
