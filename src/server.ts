@@ -43,6 +43,8 @@ import type { Conversation, ConversationId, ConversationRecord, ConversationWatc
 import { collectPages, saveTitles, titleFrom } from "./chats/chats.js";
 import { AGENTS_FILE, combineInstructions, newAgentsFileText, readFolderAgents, workspaceLocationText } from "./folders/agents-md.js";
 import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_BYTES, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativePath, sanitizeUploadName, uploadLimit } from "./http/uploads.js";
+import { validateBrowsePath } from "./http/folder-files.js";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createHash, randomBytes } from "node:crypto";
 import { PROVIDER_SECRET_NAMES, REAUTH_WINDOW_MS, auditSecret, isReauthed } from "./secrets/secret-store.js";
 import { loadGrants, saveGrants, withGrant } from "./secrets/secret-grants.js";
@@ -661,6 +663,18 @@ const server = createServer(async (req, res) => {
 		});
 		return;
 	}
+		if (url.pathname === "/folder-files" && req.method === "GET") {
+		await handleFolderFilesList(req, res, url).catch((error) => {
+			if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: publicError(error) }));
+		});
+		return;
+	}
+	if (url.pathname === "/folder-files/download" && req.method === "GET") {
+		await handleFolderFilesDownload(req, res, url).catch((error) => {
+			if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: publicError(error) }));
+		});
+		return;
+	}
 	if (!PUBLIC_FILES.has(name)) return void res.writeHead(404).end("not found");
 	try {
 		let body: string | Buffer = await readFile(join(publicDir, name));
@@ -849,6 +863,111 @@ function uploadDir(url: URL): { dir: string } | { status: number; error: string 
 		return { dir: folderPath(folderOf(chat)) };
 	}
 	return { status: 400, error: "Say which workspace or chat the file is for." };
+}
+
+// Folder file browser (FOLDER-FILES): ?folder=<name> (known folder) or ?chat=<id> (that chat's folder),
+// the same resolution uploads use. "folder" in replies is the canonical folder name.
+function browseTarget(url: URL): { folder: string; dir: string } | { status: number; error: string } {
+	const target = uploadDir(url);
+	if ("error" in target) return target;
+	const folder = url.searchParams.get("folder") ?? folderOf(url.searchParams.get("chat") ?? "");
+	return { folder, dir: target.dir };
+}
+
+function browseErrorStatus(error: unknown): number {
+	const code = (error as { code?: string } | null)?.code;
+	if (code === "permission_denied" || code === "invalid" || code === "not_directory" || code === "is_directory") return 400;
+	if (code === "not_found") return 404;
+	return 502;
+}
+
+function browseErrorText(error: unknown, fallback: string): string {
+	const message = (error as { message?: string } | null)?.message;
+	return typeof message === "string" && message !== "" ? message : fallback;
+}
+
+// GET /folder-files?folder=..|chat=..&path=<relative dir>: JSON listing of one directory (dotfiles hidden).
+async function handleFolderFilesList(_req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, url: URL) {
+	const send = (status: number, body: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+	const target = browseTarget(url);
+	if ("error" in target) return send(target.status, { ok: false, error: target.error });
+	const rel = validateBrowsePath(url.searchParams.get("path"));
+	if (rel === undefined) return send(400, { ok: false, error: "Invalid path." });
+	const env = new RemoteExecutionEnv(runnerUrl, runnerToken, target.dir, () => scopeFor(target.folder, false));
+	let listed: Awaited<ReturnType<RemoteExecutionEnv["listDir"]>>;
+	try {
+		listed = await env.listDir(rel === "" ? target.dir : target.dir + "/" + rel, BACKGROUND_CONTEXT);
+	} catch {
+		return send(502, { ok: false, error: "Could not reach the runner." });
+	}
+	if (!listed.ok) return send(browseErrorStatus(listed.error), { ok: false, error: browseErrorText(listed.error, "Could not list that folder.") });
+	return send(200, {
+		ok: true,
+		folder: target.folder,
+		path: rel,
+		entries: listed.value.map((e) => ({ name: e.name, kind: e.kind, size: e.size, mtimeMs: e.mtimeMs })),
+	});
+}
+
+// GET /folder-files/download?folder=..|chat=..&path=<relative file>: streams the file as an attachment.
+// The reader opens with noFollow and the worker refuses any symlinked component, so a download cannot
+// escape the folder through a planted link.
+async function handleFolderFilesDownload(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, url: URL) {
+	const send = (status: number, body: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+	const target = browseTarget(url);
+	if ("error" in target) return send(target.status, { ok: false, error: target.error });
+	const rel = validateBrowsePath(url.searchParams.get("path"));
+	if (rel === undefined || rel === "") return send(400, { ok: false, error: "Say which file to download." });
+	const env = new RemoteExecutionEnv(runnerUrl, runnerToken, target.dir, () => scopeFor(target.folder, false));
+	let opened: Awaited<ReturnType<RemoteExecutionEnv["openBinaryReader"]>>;
+	try {
+		opened = await env.openBinaryReader(target.dir + "/" + rel, { noFollow: true }, BACKGROUND_CONTEXT);
+	} catch {
+		return send(502, { ok: false, error: "Could not reach the runner." });
+	}
+	if (!opened.ok) return send(browseErrorStatus(opened.error), { ok: false, error: browseErrorText(opened.error, "Could not open that file.") });
+	const reader = opened.value;
+	let info: Awaited<ReturnType<typeof reader.info>>;
+	try {
+		info = await reader.info(BACKGROUND_CONTEXT);
+	} catch {
+		try { await reader.close(BACKGROUND_CONTEXT); } catch { /* already gone */ }
+		return send(502, { ok: false, error: "Could not reach the runner." });
+	}
+	try {
+		if (!info.ok) return send(browseErrorStatus(info.error), { ok: false, error: browseErrorText(info.error, "Could not open that file.") });
+		if (info.value.kind !== "file") return send(400, { ok: false, error: "That is not a file." });
+		const name = rel.split("/").pop() ?? "file";
+		const ascii = name.replace(/[^\x20-\x7E]/g, "_").replace(/["\\]/g, "_");
+		res.writeHead(200, {
+			"content-type": "application/octet-stream",
+			"content-length": String(info.value.size),
+			"content-disposition": "attachment; filename=\"" + ascii + "\"; filename*=UTF-8''" + encodeURIComponent(name).replace(/'/g, "%27"),
+			"x-content-type-options": "nosniff",
+			"cache-control": "no-store",
+		});
+		let offset = 0;
+		while (offset < info.value.size) {
+			if (res.destroyed || req.destroyed) break;
+			const chunk = await reader.read(offset, Math.min(256 * 1024, info.value.size - offset), BACKGROUND_CONTEXT);
+			if (!chunk.ok) { res.destroy(); return; }
+			if (chunk.value.length === 0) { res.destroy(); return; }
+			offset += chunk.value.length;
+			if (!res.write(Buffer.from(chunk.value))) {
+				await new Promise<void>((resolve) => {
+					const done = () => { res.off("drain", done); res.off("close", done); resolve(); };
+					res.once("drain", done);
+					res.once("close", done);
+				});
+				if (res.destroyed || req.destroyed) break;
+			}
+		}
+		res.end();
+	} catch {
+		res.destroy();
+	} finally {
+		try { await reader.close(BACKGROUND_CONTEXT); } catch { /* already gone */ }
+	}
 }
 
 // POST /upload?folder=<name> or ?chat=<id>, raw file bytes as the body, file name in x-file-name (URL-encoded).

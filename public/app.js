@@ -2154,6 +2154,7 @@ function renderChats(chats, granted, pinned, chatOrder) {
 					return item;
 				};
 				if (!isUnfiled) folderMenuItem("Folder settings", () => openWorkspace(group.folder));
+				folderMenuItem("Browse files\u2026", () => openFolderFiles(group.folder, isUnfiled ? ffChatIdOf(group.chats[0]) : null));
 				// Pin/Unpin (moved off the row 2026-12-18; the pin button was restored 2026-12-11 and
 				// the up/down arrows removed 2026-12-12 at the user's request - dragging reorders the
 				// pinned list, and the server still accepts the old move message for old pages).
@@ -3654,6 +3655,112 @@ function openWorkspace(folder) {
 	document.querySelector(".settings-panels").scrollTop = 0;
 	[.../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".settings-nav button[data-folder]"))].find((b) => b.dataset.folder === folder)?.focus();
 }
+// Folder file browser (FOLDER-FILES): lists one directory of a chat folder, downloads files from it and
+// uploads into the directory being viewed. The server endpoints are GET /folder-files (+ /download);
+// uploads reuse POST /upload with x-relative-path=<current dir>/<name> via uploadFile.
+const ffPanel = document.getElementById("folderfiles");
+const ffState = { folder: "", chat: null, path: "" };
+function ffChatIdOf(entry) { const c = Array.isArray(entry) ? entry[0] : entry; return c && typeof c === "object" && "id" in c ? c.id : null; }
+function ffQuery() { return ffState.chat !== null && ffState.chat !== "" ? "chat=" + encodeURIComponent(ffState.chat) : "folder=" + encodeURIComponent(ffState.folder); }
+function ffSize(n) {
+	if (n < 1024) return n + " B";
+	if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KiB";
+	if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MiB";
+	return (n / (1024 * 1024 * 1024)).toFixed(2) + " GiB";
+}
+function openFolderFiles(folder, chatId) {
+	ffState.folder = folder || "";
+	ffState.chat = chatId ?? null;
+	ffState.path = "";
+	ffPanel.hidden = false;
+	document.getElementById("ff-title").textContent = "Files \u2014 /workspace/" + ffState.folder;
+	void loadFolderFiles();
+	document.getElementById("ff-close").focus();
+}
+function ffSetStatus(text) { document.getElementById("ff-status").textContent = text; }
+function ffUploadBlockReason() {
+	const segs = ffState.path ? ffState.path.split("/") : [];
+	if (segs.length > 7) return "Uploads only work in the folder root or up to 7 levels deep; this folder is deeper. Downloading still works here.";
+	for (const seg of segs) {
+		if (!/^[A-Za-z0-9._()+ -]+$/.test(seg) || seg.length > 100 || seg !== seg.replace(/^[. ]+/, "").trim()) return "Uploads cannot go into a folder whose name contains characters uploads cannot use (" + seg + "); downloading still works here.";
+	}
+	return "";
+}
+function ffFocusFolderButton() {
+	try { (/** @type {HTMLElement | null} */ (document.querySelector('[data-focus-key="more:' + CSS.escape(ffState.folder) + ']')))?.focus(); } catch { /* odd folder name: leave focus where it is */ }
+}
+let ffLoadSeq = 0;
+async function loadFolderFiles() {
+	const seq = ++ffLoadSeq;
+	ffSetStatus("Loading\u2026");
+	try {
+		const r = await fetch("/folder-files?" + ffQuery() + "&path=" + encodeURIComponent(ffState.path));
+		const data = await r.json().catch(() => ({ ok: false, error: "Could not load the folder." }));
+		if (seq !== ffLoadSeq) return;
+		if (!data.ok) throw new Error(data.error || "Could not load the folder.");
+		document.getElementById("ff-path").textContent = "/workspace/" + data.folder + (data.path ? "/" + data.path : "");
+		(/** @type {HTMLButtonElement} */ (document.getElementById("ff-up"))).disabled = !data.path;
+		const list = document.getElementById("ff-list");
+		const hadFocus = list.contains(document.activeElement);
+		list.replaceChildren();
+		for (const entry of data.entries) {
+			const li = document.createElement("li");
+			if (entry.kind === "directory") {
+				const b = document.createElement("button");
+				b.type = "button";
+				b.className = "ff-name";
+				b.textContent = entry.name + "/";
+				b.onclick = () => { ffState.path = ffState.path ? ffState.path + "/" + entry.name : entry.name; void loadFolderFiles(); };
+				li.append(b);
+			} else if (entry.kind === "file") {
+				const a = document.createElement("a");
+				a.className = "ff-name";
+				a.textContent = entry.name;
+				a.href = "/folder-files/download?" + ffQuery() + "&path=" + encodeURIComponent(ffState.path ? ffState.path + "/" + entry.name : entry.name);
+				a.setAttribute("download", entry.name);
+				li.append(a);
+				const sz = document.createElement("span");
+				sz.className = "folderfiles-size";
+				sz.textContent = ffSize(entry.size);
+				li.append(sz);
+			} else {
+				const s = document.createElement("span");
+				s.className = "ff-name";
+				s.textContent = entry.name + " (link)";
+				li.append(s);
+			}
+			list.append(li);
+		}
+		ffSetStatus(data.entries.length === 1000 ? "1000+ item(s) (showing the first 1000)" : data.entries.length ? data.entries.length + " item(s)" : "This folder is empty.");
+		if (hadFocus) (/** @type {HTMLElement | null} */ (list.querySelector("button, a")))?.focus();
+	} catch (e) {
+		if (seq !== ffLoadSeq) return;
+		ffSetStatus(e instanceof Error ? e.message : String(e));
+	}
+}
+document.getElementById("ff-close").onclick = () => { ffPanel.hidden = true; ffFocusFolderButton(); };
+document.getElementById("ff-up").onclick = () => { ffState.path = ffState.path.split("/").slice(0, -1).join("/"); void loadFolderFiles(); };
+document.getElementById("ff-upload").onclick = () => document.getElementById("ff-input").click();
+document.getElementById("ff-input").onchange = async (e) => {
+	const files = Array.from((/** @type {HTMLInputElement} */ (e.target)).files || []);
+	(/** @type {HTMLInputElement} */ (e.target)).value = "";
+	if (!files.length) return;
+	const blocked = ffUploadBlockReason();
+	if (blocked) { ffSetStatus(blocked); return; }
+	let saved = 0;
+	const failed = [];
+	let firstError = "";
+	for (const file of files) {
+		const rel = ffState.path ? ffState.path + "/" + file.name : file.name;
+		const res = await uploadFile(file, ffQuery(), rel);
+		if (res.ok) saved++; else { failed.push(file.name); if (!firstError) firstError = res.error || "Upload failed."; }
+	}
+	const msg = "Uploaded " + saved + " file(s)." + (failed.length ? " Failed: " + failed.join(", ") + (firstError ? " (" + firstError + ")" : "") : "");
+	await loadFolderFiles();
+	ffSetStatus(msg);
+};
+ffPanel.addEventListener("keydown", (e) => { if (e.key === "Escape") { ffPanel.hidden = true; ffFocusFolderButton(); } });
+
 function fillWsModels() {
 	fillModelSelect(wsModel, appState.current?.models ?? [], "Use global");
 }

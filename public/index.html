@@ -397,6 +397,22 @@
     <span id="chatstats" class="muted" role="status"></span>
   </div>
 </div>
+<section id="folderfiles" hidden aria-label="Folder files">
+  <div class="folderfiles-head">
+    <span class="folderfiles-title" id="ff-title">Folder files</span>
+    <button type="button" id="ff-close" class="btn" aria-label="Close folder files">Close</button>
+  </div>
+  <div class="folderfiles-nav">
+    <button type="button" id="ff-up">Up</button>
+    <span id="ff-path" class="folderfiles-path"></span>
+  </div>
+  <div class="folderfiles-actions">
+    <button type="button" id="ff-upload">Upload files</button>
+    <input id="ff-input" type="file" multiple hidden aria-label="Choose files to upload into this folder">
+  </div>
+  <ul id="ff-list" class="folderfiles-list"></ul>
+  <p id="ff-status" class="muted" role="status"></p>
+</section>
 <aside id="chatpanel" hidden aria-label="Chat panel">
   <div class="chatpanel-head">
     <span class="chatpanel-title">Chat panel</span>
