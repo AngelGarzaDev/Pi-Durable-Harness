@@ -3,7 +3,7 @@
 ## agent_b (2026-12-24) — DOC-SIZES in flight (branch agent/b-doc-sizes, claimed 32ddbc9 on origin/agent/shared-claims)
 
 - Current task: PLAN DOC-SIZES (line 38): archive oldest whole entries per WORKFLOW.md rule 10 in a dedicated docs PR until PLAN/STATE/NOTES are under two thirds of limits (60KB/30KB/150KB), no-line-lost check recorded in NOTES with wc -c before/after. Sizes at claim: PLAN 112349, STATE 100434, NOTES 417568 bytes. Existing archives: NOTES-2026-11, NOTES-2026-12a-d, PLAN-2026-11-and-12, STATE-2026-12.
-- In flight: none yet — mapping entry boundaries and per-entry sizes in the three files next; independent reviewer after the archive commit, verdict recorded FIRST in NOTES.md.
+- In flight: independent reviewer delegate (foreground) on full branch diff origin/main...HEAD (d7ff191 docs, 171dc74 archive, plus this docs commit); record verdict FIRST in NOTES.md when it returns. Archive done: PLAN 112375->39405, STATE 101581->18800, NOTES 417568->92722 bytes, no-line-lost lost=0/added=0 on all three (recorded in NOTES).
 - How to run/test: docs-only moves; verification is the rule-10 no-line-lost check per file (sorted unique lines old = new + archive) plus full npm test vs 22 known container baseline (2440 tests at RULES-RESTART closeout) before PR. Typecheck CI-authoritative.
 - Known failures: none new (22 container-baseline fails only).
 - Needs the user: nothing new. Standing: merges deploy nothing, owner redeploys by hand; prod 8787/8790 untouched.
