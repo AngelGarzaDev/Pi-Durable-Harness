@@ -1,6 +1,6 @@
 // Automatic folding pressure (BC7). Compaction is off when folding is on, so nothing else shrinks a long chat.
 // Each request, the view is measured; when it is near the chat's context limit, a note is added to THAT request
-// only (never stored), asking the model to compress. The note sits at the end, so the prompt prefix stays cache-safe.
+// only (never stored), asking the model to compress. The note sits at the end; the beforeProviderRequest hook moves the Claude cache marker off the note onto the preceding block (cache-marker.ts), so the prompt prefix stays cache-safe and the note never takes the marker.
 // A ref-range note is added ONLY alongside a fold reminder or a nudge (when the model is already being asked to
 // compress/decompress). Sending it on every request made it the model's latest "user" turn, so it answered the
 // bookkeeping itself ("Noted — only m00001–…, and I'm not using compress/decompress") on each turn. The valid
@@ -19,6 +19,7 @@ import { activeFolds as transcriptActiveFolds, statusOf, approxEntryTokens, appr
 
 export { EMERGENCY_AT, GENTLE_AT }; // owned by tools.ts (acp_status reports them); re-exported for existing importers
 import { formatRulesForPrompt, rulesState } from "./rules.js";
+import { moveCacheMarkerOffNotes } from "./cache-marker.js";
 
 /** Every committed entry of the conversation, oldest first, read through the hook API (paged).
  *  The hook API defaults to newest-first; ascending is required so ref assignment and rule
@@ -391,6 +392,15 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 	};
 	return [
 		hook(GenerationTask, {
+			// NOTE-MARKER: pi-ai stamps cache_control on the last block of the last user/system
+			// message, which is the request-only note whenever one is sent — and the note is absent
+			// next request, so Claude would never read the cache. Move the marker to the last block
+			// before the note (cache-marker.ts). Non-Claude bodies carry no cache_control and are
+			// returned untouched, so Muse/OpenAI requests do not change.
+			beforeProviderRequest: ({ payload }) => {
+				const next = moveCacheMarkerOffNotes(payload);
+				return next === undefined ? undefined : { payload: next };
+			},
 			beforeRequest: async (request, api, context) => {
 				const parts: string[] = [];
 				const entries = await allEntriesVia(api, context);
