@@ -19,6 +19,8 @@ export class KeepGoingSettings {
 		private backend?: ChatStateBackend,
 	) {}
 
+	private readonly voiceHeld = new Map<number, Set<unknown>>();
+
 	private resolveBackend(): ChatStateBackend {
 		this.backend ??= sharedChatStateBackend(this.dataDir);
 		return this.backend;
@@ -37,6 +39,32 @@ export class KeepGoingSettings {
 	}
 	isOn(conversationId: number): boolean {
 		return this.get(conversationId).on;
+	}
+	setVoiceHold(conversationId: number, held: boolean, owner?: unknown): void {
+		const token = owner ?? null;
+		if (held) {
+			let owners = this.voiceHeld.get(conversationId);
+			if (!owners) { owners = new Set(); this.voiceHeld.set(conversationId, owners); }
+			owners.add(token);
+		} else {
+			const owners = this.voiceHeld.get(conversationId);
+			if (owners) {
+				owners.delete(token);
+				if (owners.size === 0) this.voiceHeld.delete(conversationId);
+			}
+		}
+	}
+	clearVoiceHoldForOwner(owner: unknown): void {
+		for (const [conversationId, owners] of this.voiceHeld) {
+			owners.delete(owner);
+			if (owners.size === 0) this.voiceHeld.delete(conversationId);
+		}
+	}
+	isVoiceHeld(conversationId: number): boolean {
+		return (this.voiceHeld.get(conversationId)?.size ?? 0) > 0;
+	}
+	effectiveOn(conversationId: number): boolean {
+		return this.isOn(conversationId) && !this.isVoiceHeld(conversationId);
 	}
 	update(conversationId: number, patch: { on?: boolean; maxContinues?: number | null }): ChatKeepGoing {
 		const current = this.get(conversationId);
@@ -107,7 +135,7 @@ export function keepGoingExtension(settings: KeepGoingSettings) {
 		hooks: [
 			hook(GenerationTask, {
 				onYield: async (answer: AssistantMessage, api, context) => {
-					if (!settings.isOn(api.conversationId)) return undefined;
+					if (!settings.effectiveOn(api.conversationId)) return undefined;
 					const texts = await collectUserTextsNewestFirst((cursor) => api.entries({ order: "descending" }, 50, cursor, context));
 					const decision = keepGoingYield({
 						answer: answerText(answer),

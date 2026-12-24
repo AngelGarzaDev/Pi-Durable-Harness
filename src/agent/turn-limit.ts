@@ -37,7 +37,7 @@ type ConvEntry = Awaited<ReturnType<Conversation["entries"]>>["items"][number];
 
 export type TurnLimitDeps = {
 	context: ConvContext;
-	keepGoing: { get(conversationId: number): { on: boolean; maxContinues?: number } };
+	keepGoing: { get(conversationId: number): { on: boolean; maxContinues?: number }; effectiveOn(conversationId: number): boolean };
 	reviews: { get(conversationId: number): { reviewerModel?: string; reviewerProvider?: string } };
 	models: { getModel(provider: string, modelId: string): unknown };
 };
@@ -321,7 +321,7 @@ export async function processTurnLimitSubmission(conv: Conversation, first: Subm
 		const settled = await current.wait(deps.context);
 		if (settled.status !== "unanswered" || settled.reason !== "turn_limit") return;
 		const kg = deps.keepGoing.get(Number(conv.id));
-		if (!kg.on) return;
+		if (!deps.keepGoing.effectiveOn(Number(conv.id))) return;
 		const maxContinues = clampMaxContinues(kg.maxContinues);
 		const segment = await fetchSegment(conv, deps.context);
 		const continues = countContinues(segment.userTextsNewestFirst);
@@ -347,8 +347,8 @@ export async function processTurnLimitSubmission(conv: Conversation, first: Subm
 		}
 		// Before spending the next round: the switch may have been turned off, and a new real message
 		// makes this resume stale (it would land after, and count against, the wrong request).
-		if (!deps.keepGoing.get(Number(conv.id)).on) {
-			await recordCheck(conv, deps.context, { verdict: "superseded", reason: "Keep going was turned off while the progress check ran.", continues, maxContinues });
+		if (!deps.keepGoing.effectiveOn(Number(conv.id))) {
+			await recordCheck(conv, deps.context, { verdict: "superseded", reason: "Keep going was turned off or voice mode was on while the progress check ran.", continues, maxContinues });
 			return;
 		}
 		const again = await fetchSegment(conv, deps.context);
@@ -361,7 +361,11 @@ export async function processTurnLimitSubmission(conv: Conversation, first: Subm
 			await recordCheck(conv, deps.context, { verdict: "cap", continues: continuesNow, maxContinues });
 			return;
 		}
-		await recordCheck(conv, deps.context, { verdict: judged.verdict, notes: judged.notes || undefined, continues: continuesNow, maxContinues, toolCalls: evidence.toolCalls });
+				if (!deps.keepGoing.effectiveOn(Number(conv.id))) {
+			await recordCheck(conv, deps.context, { verdict: "superseded", reason: "Keep going was turned off or voice mode was on while the progress check ran.", continues: continuesNow, maxContinues });
+			return;
+		}
+await recordCheck(conv, deps.context, { verdict: judged.verdict, notes: judged.notes || undefined, continues: continuesNow, maxContinues, toolCalls: evidence.toolCalls });
 		current = await conv.submit({ type: "input", content: continuationText(judged.verdict, judged.notes), whenBusy: "followUp" }, deps.context);
 	}
 }

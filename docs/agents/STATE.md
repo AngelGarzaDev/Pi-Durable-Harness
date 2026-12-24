@@ -20,13 +20,13 @@
 - Known failures: none new (22 container-baseline fails only).
 - Needs the user: nothing new. Standing: merges deploy nothing, owner redeploys by hand; prod 8787/8790 untouched.
 
-## agent_c (2026-12-24) — TTS-MODEL-PROBE CLOSED (PR #681 merged bdb2bbd7e2dba05b355bfdb99112e77bf4010baa, pinned 7d30cfb86bbf4d10c56cc6de87de5251ac348c02, CI green; closeout in this PR)
-
-- Current task: done — TTS-MODEL-PROBE: app server probes the configured TTS server (/v1/models then /props, capped, manual redirects, sanitized ids) via session-authed GET /tts-models; Voice panel dropdown #ttspick offers probed models with the free-text model input preserved for custom values; sidecar serves GET /v1/models (CHATTERBOX_MODEL_NAME). Independent reviewer REQUEST-CHANGES narrow; all confirmed findings fixed (see NOTES 2026-12-24 entries).
-- In flight: none. PR #681 merged bdb2bbd at pinned 7d30cfb (CI test+compose-config success, ancestors verified on origin/main). Claim released 51e62e6 on origin/agent/shared-claims, verified after fetch (LAN-GUI agent_a kept); temp claims worktree removed. This closeout PR ticks PLAN [x] and updates STATE/NOTES. Next: nothing.
-- How to run/test: checkout /workspace/durable-web-a/.worktrees/agent_c; targeted node --import tsx --test tests/tts-probe.test.ts tests/voice.test.ts tests/settings-gui.test.ts tests/chatterbox-sidecar.test.ts tests/audio-url-ws.test.ts tests/voice-ws.test.ts; full npm test (container baseline env fails only); typecheck CI-authoritative (local needs /proc workaround, clean last run). Slots pi-durable-web-c:18789/-c-2:18889 unused; prod 8787/8790 never touch; merging deploys nothing, owner redeploys by hand.
-- Known failures: none new. Full local suite at first pinned head 2506 = 2444 pass / 23 fail / 39 skipped (22 baseline env fails + FOLDER-FILES listDir runner-boot env fail new on main; none in touched areas); CI green on pinned 7d30cfb. Standing honesty: no live audio.cpp or sidecar probe smoke (no such server or python in this container); shapes verified against code and fakes only.
-- Needs the user: nothing new. Standing: owner redeploys production by hand when ready; merges deploy nothing; prod 8787/8790 untouched.
+## agent_c (2026-12-24) — VOICE-MODE-FIXES CLOSED (PR #687 merged c2d480f2f4ffa10e331955e93216cda6b2f8f70a, pinned 93eb38fab777d7b0a9beb2d94debf6707efe04e2, CI green; closeout in this PR)
+- Current task: none. VOICE-MODE-FIXES complete (Keep Going auto-held in Conversation mode; TTS speech cleaner strips markdown/code metadata).
+- Claim released: origin/agent/shared-claims fd69ba2b3cc42959d9ee4ff0e58de110d04cf8d0, VOICE-MODE-FIXES line removed and verified absent remotely; temp claims worktree removed.
+- Gates: targeted 150/150 on merged tree; typecheck 4 configs clean on d9fd08c; full suite 2516 tests / 2454 pass / 23 container-baseline env fails / 39 skipped; CI test+compose-config green on pinned 93eb38f.
+- Reviewer: independent subagent round 1 REQUEST-CHANGES (8 findings); all confirmed fixes applied and logged in NOTES before merge.
+- Slots: nothing deployed; pi-durable-web-c:18789 and pi-durable-web-c-2:18889 unused. Merging deploys nothing; owner redeploys production by hand. Prod 8787/8790 untouched.
+- Needs the user: nothing.
 ## agent_b (2026-12-24) — RULES-RESTART CLOSED (PR #663 merged 29515c2d8ed0fb406e1a5a2aab9d94d2f59a5ab1, pinned e1e149643ed7d1de52e3c8d04564e91c3e7e0614, CI green; closeout in this PR)
 
 - Current task: CACHE card RULES-RESTART (docs/agents/cards/CACHE.md lines 24-32; bug docs/bugs/restart-drops-agents-md.md, severity medium). Build per card: FolderRules.ensure(folder) remembering folders read/set since start; applyChat ensures before applying (not for subagents, whose instructions are untouched) and passes keepInstructions:true on ensure failure so applySettings leaves instructions out of configure; test the openHarness resume ordering against server applyChat(root) and move resume only if a test catches a request going out without instructions/tools. Test-first in tests/folder-rules.test.ts plus one apply-path test.
