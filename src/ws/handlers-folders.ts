@@ -16,6 +16,7 @@ import { saveTitles } from "../chats/chats.js";
 import { checkFolderName, saveChatFolders } from "../folders/chat-folder.js";
 import { planFolderDelete } from "../folders/delete-plan.js";
 import { pinnedMove, pinnedSet, saveFolderPins } from "../folders/folder-pins.js";
+import { saveChatOrder } from "../folders/chat-order.js";
 import { planFolderRename } from "../folders/rename-plan.js";
 import { context, modelInfo } from "../agent/harness.js";
 import { nextVisibleChat, saveHiddenChats } from "../chats/hidden-chats.js";
@@ -109,6 +110,41 @@ export const handleFolderPinMove: WsHandler<"folder.pin" | "folder.move"> = asyn
 	socket.send(await socket.chatList());
 };
 
+export const handleChatOrder: WsHandler<"chat.order"> = async (ctx, socket, msg) => {
+	// Drag reorder chats within one folder (PLAN CHAT-REORDER): save the folder's whole root order.
+	// chatRows() is already hidden/task-filtered, so keeping only its rows for this folder bounds the
+	// saved list to real chats of the folder. Forks are dropped (a fork whose parent is in the folder
+	// follows its parent; an orphaned fork is a root, exactly as the client orders it) and the main
+	// chat is dropped (it always sorts last). An empty cleaned list deletes the folder key, resetting
+	// the folder to the default newest-first order. Like folder.order, only the requesting socket is
+	// refreshed; other clients pick the order up on their next chat list.
+	const folder = typeof msg.folder === "string" ? msg.folder : "";
+	const rows = socket.chatRows();
+	const used = new Set(rows.map((c) => c.folder).filter((f) => typeof f === "string" && f !== ""));
+	if (!folder || !used.has(folder)) return sendResult(socket, false, { error: "No chat uses that folder." });
+	// A malformed (non-array) payload must not wipe the saved order; an explicit [] is the reset.
+	if (!Array.isArray(msg.chats)) return sendResult(socket, false, { error: "Chats must be an array." });
+	const inFolder = rows.filter((c) => c.folder === folder);
+	const byId = new Map(inFolder.map((c) => [c.id, c]));
+	const mainId = ctx.root.id;
+	const seen = new Set<number>();
+	const cleaned: number[] = [];
+	for (const id of msg.chats) {
+		if (typeof id !== "number" || !Number.isInteger(id) || id <= 0 || seen.has(id)) continue;
+		seen.add(id);
+		const row = byId.get(id);
+		if (!row) continue;
+		if (row.parentId !== undefined && byId.has(row.parentId)) continue;
+		if (id === mainId) continue;
+		cleaned.push(id);
+	}
+	if (!ctx.chatOrder) ctx.chatOrder = {};
+	if (cleaned.length > 0) ctx.chatOrder[folder] = cleaned;
+	else delete ctx.chatOrder[folder];
+	saveChatOrder(ctx.config.dataDir, ctx.chatOrder);
+	socket.send(await socket.chatList());
+};
+
 // Per-type wrappers for the router table (WsHandler<K> is invariant in K, so the combined
 // handler above cannot fill either single-type slot directly); bodies are the shared one.
 export const handleFolderPin: WsHandler<"folder.pin"> = (ctx, socket, msg) => handleFolderPinMove(ctx, socket, msg);
@@ -154,13 +190,17 @@ export const handleFolderDelete: WsHandler<"folder.delete"> = async (ctx, socket
 		return socket.send(socket.refusal("delete a folder"));
 	}
 	if (!(await socket.deleteFolderOnRunner(folder))) return sendResult(socket, false, { error: "Could not delete that folder on the runner." });
-	const plan = planFolderDelete({ folder, chatFolders: ctx.chatFolders, workspaceConfigs: ctx.workspaceConfigs, folderPins: ctx.folderPins, grants: loadGrants(ctx.config.dataDir), voiceChats: ctx.voiceChats });
+	const plan = planFolderDelete({ folder, chatFolders: ctx.chatFolders, workspaceConfigs: ctx.workspaceConfigs, folderPins: ctx.folderPins, grants: loadGrants(ctx.config.dataDir), voiceChats: ctx.voiceChats, chatOrder: ctx.chatOrder ?? {} });
 	for (const id of plan.chatIds) { ctx.hiddenChats.add(id); }
 	saveHiddenChats(ctx.config.dataDir, ctx.hiddenChats, ctx.backend);
 	delete ctx.workspaceConfigs[folder];
 	saveWorkspaceConfigs(ctx.config.dataDir, ctx.workspaceConfigs);
 	ctx.folderPins = plan.folderPins;
 	saveFolderPins(ctx.config.dataDir, ctx.folderPins);
+	if (ctx.chatOrder) {
+		ctx.chatOrder = plan.chatOrder;
+		saveChatOrder(ctx.config.dataDir, ctx.chatOrder);
+	}
 	if (loadGrants(ctx.config.dataDir)[folder] !== undefined) saveGrants(ctx.config.dataDir, plan.grants);
 	delete ctx.voiceChats[folder];
 	saveVoiceChats(ctx.config.dataDir, ctx.voiceChats, ctx.backend);
@@ -204,7 +244,7 @@ export const handleFolderRename: WsHandler<"folder.rename"> = async (ctx, socket
 	if (newFolder === folder) return sendResult(socket, false, { error: "The new name is the same as the current name." });
 	if (Object.values(ctx.chatFolders).includes(newFolder)) return sendResult(socket, false, { error: "Another chat already uses that folder name." });
 	if (!(await socket.renameFolderOnRunner(folder, newFolder))) return sendResult(socket, false, { error: "Could not rename that folder on the runner. The new name may already exist there." });
-	const plan = planFolderRename({ folder, newFolder, chatFolders: ctx.chatFolders, workspaceConfigs: ctx.workspaceConfigs, folderPins: ctx.folderPins, grants: loadGrants(ctx.config.dataDir), voiceChats: ctx.voiceChats });
+	const plan = planFolderRename({ folder, newFolder, chatFolders: ctx.chatFolders, workspaceConfigs: ctx.workspaceConfigs, folderPins: ctx.folderPins, grants: loadGrants(ctx.config.dataDir), voiceChats: ctx.voiceChats, chatOrder: ctx.chatOrder ?? {} });
 	for (const id of plan.chatIds) ctx.chatFolders[id] = newFolder;
 	saveChatFolders(ctx.config.dataDir, ctx.chatFolders, ctx.backend);
 	delete ctx.workspaceConfigs[folder];
@@ -212,6 +252,11 @@ export const handleFolderRename: WsHandler<"folder.rename"> = async (ctx, socket
 	saveWorkspaceConfigs(ctx.config.dataDir, ctx.workspaceConfigs);
 	ctx.folderPins = plan.folderPins;
 	saveFolderPins(ctx.config.dataDir, ctx.folderPins);
+	if (ctx.chatOrder) {
+		delete ctx.chatOrder[folder];
+		if (plan.chatOrder[newFolder] !== undefined) ctx.chatOrder[newFolder] = plan.chatOrder[newFolder];
+		saveChatOrder(ctx.config.dataDir, ctx.chatOrder);
+	}
 	if (loadGrants(ctx.config.dataDir)[folder] !== undefined) saveGrants(ctx.config.dataDir, plan.grants);
 	ctx.voiceChats = plan.voiceChats;
 	saveVoiceChats(ctx.config.dataDir, ctx.voiceChats, ctx.backend);

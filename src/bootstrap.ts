@@ -38,6 +38,7 @@ import { TurnClient } from "./integrations/turn.js";
 import { loadSavedAudioUrls, resolveAudioUrls } from "./integrations/audio-settings.js";
 import { loadVoiceChats, saveVoiceChats } from "./chats/voice-chats.js";
 import { loadFolderPins } from "./folders/folder-pins.js";
+import { loadChatOrder, saveChatOrder, type ChatOrder } from "./folders/chat-order.js";
 import { loadSchedules, type ScheduleRecord } from "./chats/schedule.js";
 import { loadChatActivity, removeChatActivity, saveChatActivity, type ChatActivity } from "./chats/chat-activity.js";
 import { loadSubagentParents, removeSubagentParents, saveSubagentParents, type SubagentParents } from "./chats/subagent-parents.js";
@@ -213,6 +214,7 @@ export interface PostHarnessState {
 	schedules: ScheduleRecord[];
 	voiceChats: Record<string, string>;
 	folderPins: string[];
+	chatOrder: ChatOrder;
 	chatActivity: ChatActivity;
 }
 
@@ -277,10 +279,11 @@ export async function bootstrapPostHarness(pre: PreHarnessState, opened: OpenedH
 	// One voice chat per folder, for the OpenAI-compatible API (chat-state backend kind "voiceChats").
 	const voiceChats: Record<string, string> = loadVoiceChats(config.dataDir, backend);
 	const folderPins: string[] = loadFolderPins(config.dataDir);
+	const chatOrder: ChatOrder = loadChatOrder(config.dataDir);
 	// Card 4D: per-chat last-activity stamps (chatList updatedAt), stamped on submit/fork/new and on
 	// the working->idle edge, saved debounced (trailing ~1s) so a burst of stamps is one write.
 	const chatActivity: ChatActivity = loadChatActivity(config.dataDir, backend);
-	return { explicitStops, chatModels, chatState, watchTurnLimit, settings, voice, turn, portalStore, titles, chatInstructions, hiddenChats, schedules, voiceChats, folderPins, chatActivity };
+	return { explicitStops, chatModels, chatState, watchTurnLimit, settings, voice, turn, portalStore, titles, chatInstructions, hiddenChats, schedules, voiceChats, folderPins, chatOrder, chatActivity };
 }
 
 // Bug H: drop the given chats' entries from the per-chat maps at delete time (chat delete +
@@ -293,7 +296,7 @@ export async function bootstrapPostHarness(pre: PreHarnessState, opened: OpenedH
 // Arch F5-2: moved here from server.ts as a ctx-parameterized export (body unchanged) so the
 // delete path is unit-testable with a fake ctx, without booting the server.
 export function pruneChatMapsFor(ctx: OpenedAppContext, chatIds: Set<string>): void {
-	const { config, backend, conversationIndex, chatState, chatActivity, subagentParents, titles, chatInstructions, chatFolders, voiceChats } = ctx;
+	const { config, backend, conversationIndex, chatState, chatActivity, subagentParents, titles, chatInstructions, chatFolders, voiceChats, chatOrder } = ctx;
 	if (chatIds.size === 0) return;
 	// Arch C C1: tombstone the deleted ids in the conversation index too, so a late add
 	// cannot resurrect them here; both delete handlers (chat + folder) funnel through here.
@@ -323,6 +326,18 @@ export function pruneChatMapsFor(ctx: OpenedAppContext, chatIds: Set<string>): v
 		if (chatIds.has(voiceId)) {
 			delete voiceChats[folder];
 			voiceChatsChanged = true;
+		}
+	}
+	// Manual chat order (PLAN CHAT-REORDER): scan every folder list (chatFolders for a deleted id is
+	// already gone above, so it cannot locate the lists). A list that empties loses its folder key.
+	let chatOrderChanged = false;
+	if (chatOrder) {
+		for (const [orderFolder, ids] of Object.entries(chatOrder)) {
+			const kept = ids.filter((id) => !chatIds.has(String(id)));
+			if (kept.length === ids.length) continue;
+			chatOrderChanged = true;
+			if (kept.length > 0) chatOrder[orderFolder] = kept;
+			else delete chatOrder[orderFolder];
 		}
 	}
 	if (activityChanged) {
@@ -365,6 +380,13 @@ export function pruneChatMapsFor(ctx: OpenedAppContext, chatIds: Set<string>): v
 			saveVoiceChats(config.dataDir, voiceChats, backend);
 		} catch (error) {
 			console.error("voice chats save failed:", error);
+		}
+	}
+	if (chatOrderChanged && chatOrder) {
+		try {
+			saveChatOrder(config.dataDir, chatOrder);
+		} catch (error) {
+			console.error("chat order save failed:", error);
 		}
 	}
 }

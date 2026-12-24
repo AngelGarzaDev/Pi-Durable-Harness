@@ -160,6 +160,7 @@ const ctx: AppContext = {
 	schedules: post.schedules,
 	voiceChats: post.voiceChats,
 	folderPins: post.folderPins,
+	chatOrder: post.chatOrder,
 	pendingFolderNotice: pre.pendingFolderNotice,
 	portalStore: post.portalStore,
 	folderRules,
@@ -676,7 +677,7 @@ function chatRows(): { id: number; title: string; parentId?: number; folder: str
 		}));
 }
 
-async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string; working: string | null; updatedAt: number | null; failed: string | null }[]; granted: string[]; pinned: string[]; mainId: number; attention: AttentionMap }> {
+async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string; working: string | null; updatedAt: number | null; failed: string | null }[]; granted: string[]; pinned: string[]; chatOrder: Record<string, number[]>; mainId: number; attention: AttentionMap }> {
 	const visibleIds = conversationIndex.all()
 		.filter((r) => !hiddenChats.has(String(r.id)) && !r.taskOwned)
 		.map((r) => r.id);
@@ -691,7 +692,7 @@ async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: 
 	// grants from disk on every enforcement check, so caching the badge alone would desync.
 	const grants = loadGrants(config.dataDir);
 	const granted = Object.keys(grants).filter((f) => grants[f]?.includes(GITHUB_TOKEN_SECRET));
-	return { type: "chats", chats, granted, pinned: ctx.folderPins, mainId: root.id, attention: workingTracker.attentionMap() };
+	return { type: "chats", chats, granted, pinned: ctx.folderPins, chatOrder: ctx.chatOrder, mainId: root.id, attention: workingTracker.attentionMap() };
 }
 
 // Creates /workspace/<name> on the runner (mkdir -p). Returns false when the runner refuses or cannot be reached.

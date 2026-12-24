@@ -1931,10 +1931,11 @@ function iconSvg(name) {
 	}
 	return svg;
 }
-function renderChats(chats, granted, pinned) {
+function renderChats(chats, granted, pinned, chatOrder) {
 	if (chats) appState.lastChats = chats;
 	if (granted) appState.lastGranted = granted;
 	if (pinned) appState.lastPinned = pinned;
+	if (chatOrder) appState.lastChatOrder = chatOrder;
 	// The rebuild below destroys the focused row (server re-renders land while the person is
 	// tabbing through the list): remember the focused row's stable data-focus-key and restore
 	// focus to its rebuilt twin at the end, so keyboard navigation survives a re-render.
@@ -1948,7 +1949,7 @@ function renderChats(chats, granted, pinned) {
 		}
 	};
 	chatList.textContent = "";
-	const groups = orderFolderGroups(groupByFolder(appState.lastChats, appState.mainChatId), appState.lastPinned);
+	const groups = orderFolderGroups(groupByFolder(appState.lastChats, appState.mainChatId, appState.lastChatOrder), appState.lastPinned);
 	appState.lastGroups = groups;
 	// Rebuild the folder picker from the folders on show (Unfiled plus real folders plus the
 	// new-folder sentinel), preserving the selection when it is still among the options.
@@ -2070,13 +2071,6 @@ function renderChats(chats, granted, pinned) {
 					}
 					const label = activityChats.map((activity) => (activity.chat.title || "Chat") + " \u2014 " + activity.label).join("; ");
 					h.setAttribute("aria-label", (folderLabelText(group.folder) ?? "") + ", " + label);
-				}
-				if (appState.lastGranted.includes(group.folder)) {
-					const badge = document.createElement("span");
-					badge.className = "grant-badge";
-					badge.textContent = " GitHub";
-					badge.title = "This folder can use the GitHub token (git push, GitHub read). Change it under Secrets.";
-					h.append(badge);
 				}
 				h.title = "/workspace/" + group.folder + " · " + group.chats.length + " chat(s)";
 				h.onclick = () => {
@@ -2202,7 +2196,7 @@ function renderChats(chats, granted, pinned) {
 					e.preventDefault();
 					const dragged = e.dataTransfer.getData("text/plain");
 					row.classList.remove("drop-target");
-					if (!dragged || dragged === group.folder) return;
+					if (!dragged || dragged === group.folder || dragged.startsWith("chat:")) return; // a chat drag (chat:<id>) is not a folder name
 					const all = groups.filter((g) => g.folder !== "").map((g) => g.folder);
 					const visible = all.filter((f) => f !== dragged);
 					// Land before the target when dragging up, after it when dragging down.
@@ -2289,6 +2283,48 @@ function renderChats(chats, granted, pinned) {
 					};
 					row.appendChild(del);
 				}
+				// Drag the row itself to reorder chats within this folder (PLAN CHAT-REORDER), mirroring the
+				// folder drag above: the drop computes the folder's full root order and sends it once. Root
+				// rows only (forks follow their parent), never the main chat (it always sorts last), and not
+				// while searching (a filtered subset would compute over hidden chats). The payload is
+				// namespaced "chat:<id>" so the folder drop handler above ignores it.
+				if (!child && c.id !== appState.mainChatId) {
+					row.draggable = !searching;
+					row.addEventListener("dragstart", (e) => {
+						if (e.target instanceof Element && e.target.closest(".chat-del")) { e.preventDefault(); return; }
+						e.dataTransfer.setData("text/plain", "chat:" + c.id);
+						e.dataTransfer.effectAllowed = "move";
+						row.classList.add("dragging");
+					});
+					row.addEventListener("dragend", () => {
+						row.classList.remove("dragging");
+						document.querySelectorAll(".chat-row.drop-target").forEach((r) => r.classList.remove("drop-target"));
+					});
+					row.addEventListener("dragover", (e) => {
+						if (searching) return;
+						e.preventDefault();
+						e.dataTransfer.dropEffect = "move";
+						row.classList.add("drop-target");
+					});
+					row.addEventListener("dragleave", (e) => {
+						if (e.relatedTarget instanceof Node && row.contains(e.relatedTarget)) return;
+						row.classList.remove("drop-target");
+					});
+					row.addEventListener("drop", (e) => {
+						e.preventDefault();
+						row.classList.remove("drop-target");
+						if (searching) return;
+						const dragged = e.dataTransfer.getData("text/plain");
+						if (!dragged.startsWith("chat:")) return;
+						const draggedId = Number(dragged.slice("chat:".length));
+						if (!Number.isInteger(draggedId) || draggedId === c.id) return;
+						const rootIds = group.chats.filter(([x, isChild]) => !isChild && x.id !== appState.mainChatId).map(([x]) => x.id);
+						if (!rootIds.includes(draggedId) || !rootIds.includes(c.id)) return;
+						const order = rootIds.filter((id) => id !== draggedId);
+						order.splice(order.indexOf(c.id) + (rootIds.indexOf(draggedId) < rootIds.indexOf(c.id) ? 1 : 0), 0, draggedId);
+						sendMsg({ type: "chat.order", folder: group.folder, chats: order });
+					});
+				}
 				chatList.appendChild(row);
 			}
 			// Long lists hide their excess behind a show-more / show-fewer button.
@@ -2327,7 +2363,7 @@ chatSearch.addEventListener("keydown", (e) => {
 	}
 	if (e.key === "Enter") {
 		if (chatSearch.value.trim() === "") return; // no query: Enter must not open the first chat overall
-		const currentGroups = orderFolderGroups(groupByFolder(appState.lastChats, appState.mainChatId), appState.lastPinned);
+		const currentGroups = orderFolderGroups(groupByFolder(appState.lastChats, appState.mainChatId, appState.lastChatOrder), appState.lastPinned);
 		const id = firstMatchId(filterSidebarGroups(currentGroups, chatSearch.value.trim()));
 		if (id !== null) {
 			e.preventDefault();
@@ -2618,7 +2654,7 @@ function onChatsMessage(msg) {
 	noteWorkingMap(workingByIdFromChats(msg.chats));
 	noteFailedMap(failedByIdFromChats(msg.chats));
 	noteAttentionMap(msg.attention ?? {});
-	renderChats(msg.chats, msg.granted, msg.pinned);
+	renderChats(msg.chats, msg.granted, msg.pinned, msg.chatOrder);
 	// First chat list after a load: reopen the last open chat if it is still there.
 	if (appState.restorePending) {
 		appState.restorePending = false;

@@ -2,7 +2,11 @@
 // A fork (child chat) is listed right under the chat it was branched from, also newest first.
 // The main chat (mainId, when given) is the exception: it always sorts last among its siblings, so it sits
 // at the bottom of the list, out of the way (it is only a fallback landing chat now).
-export function orderChats(chats, mainId) {
+// Manual order (PLAN CHAT-REORDER, drag within a folder): manualIds is the folder's saved root order.
+// Roots not in it (new chats) keep newest-first and go first, then the listed roots in saved order, then
+// the main root last. Forks are never reordered by the manual list: each follows its parent as below.
+// No manualIds (or an empty list) is exactly the default order above.
+export function orderChats(chats, mainId, manualIds) {
 	const byId = new Map(chats.map((c) => [c.id, c]));
 	const byNewest = (a, b) => b.id - a.id;
 	const kids = new Map();
@@ -13,9 +17,23 @@ export function orderChats(chats, mainId) {
 			kids.get(c.parentId).push(c);
 		} else roots.push(c);
 	}
-	// Main last: move the main root (and only it) to the end of the roots, keeping the rest newest-first.
-	const mainIdx = mainId === undefined || mainId === null ? -1 : roots.findIndex((c) => c.id === mainId);
-	if (mainIdx >= 0) roots.push(roots.splice(mainIdx, 1)[0]);
+	if (Array.isArray(manualIds) && manualIds.length > 0) {
+		const rootById = new Map(roots.map((c) => [c.id, c]));
+		const listed = [];
+		const seen = new Set();
+		for (const id of manualIds) {
+			const c = rootById.get(id);
+			if (c && c.id !== mainId && !seen.has(id)) { seen.add(id); listed.push(c); }
+		}
+		const unlisted = roots.filter((c) => c.id !== mainId && !seen.has(c.id));
+		const mainRoot = roots.filter((c) => c.id === mainId);
+		roots.length = 0;
+		roots.push(...unlisted, ...listed, ...mainRoot);
+	} else {
+		// Main last: move the main root (and only it) to the end of the roots, keeping the rest newest-first.
+		const mainIdx = mainId === undefined || mainId === null ? -1 : roots.findIndex((c) => c.id === mainId);
+		if (mainIdx >= 0) roots.push(roots.splice(mainIdx, 1)[0]);
+	}
 	const out = [];
 	const walk = (c, child) => {
 		out.push([c, child]);
@@ -38,7 +56,7 @@ export function visibleChatPairs(pairs, openId, expanded) {
 	const visible = pairs.filter((pair, i) => i < CHAT_PREVIEW_COUNT || pair[0].id === openId);
 	return { pairs: visible, hidden: pairs.length - visible.length };
 }
-export function groupByFolder(chats, mainId) {
+export function groupByFolder(chats, mainId, chatOrderByFolder) {
 	const groups = new Map();
 	for (const c of chats) {
 		const key = c.folder || NO_FOLDER;
@@ -48,5 +66,5 @@ export function groupByFolder(chats, mainId) {
 	const newest = (list) => Math.max(...list.map((c) => c.id));
 	return [...groups.entries()]
 		.sort(([ka, la], [kb, lb]) => Number(ka === NO_FOLDER) - Number(kb === NO_FOLDER) || newest(lb) - newest(la)) // PR7-6 checkJs: Number(true)===1, identical order
-		.map(([folder, list]) => ({ folder, chats: orderChats(list, mainId) }));
+		.map(([folder, list]) => ({ folder, chats: orderChats(list, mainId, chatOrderByFolder ? chatOrderByFolder[folder] : undefined) }));
 }

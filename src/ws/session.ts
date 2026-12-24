@@ -32,7 +32,7 @@ export interface WsSession {
 	resyncView: () => void;
 	currentDocs: () => Record<string, unknown> | undefined;
 	applyChat: (conv: Conversation, id: unknown, global?: ChatSettings) => Promise<void>;
-	chatList: () => Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string; working: string | null; updatedAt: number | null; failed: string | null }[]; granted: string[]; pinned: string[]; mainId: number; attention: AttentionMap }>;
+	chatList: () => Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string; working: string | null; updatedAt: number | null; failed: string | null }[]; granted: string[]; pinned: string[]; chatOrder: Record<string, number[]>; mainId: number; attention: AttentionMap }>;
 	stampActivity: (id: string | number) => void;
 	folderOf: (id: unknown) => string;
 	buildId: string;

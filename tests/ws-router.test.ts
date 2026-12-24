@@ -16,10 +16,12 @@ import type { AppContext } from "../src/app-context.ts";
 import { EARLIER_PAGE_SIZE, handleAbort, handleEarlier, handleQueuedSteerNow } from "../src/ws/handlers-chat.ts";
 import { handleScheduleAdd, handleScheduleDelete, handleScheduleToggle } from "../src/ws/handlers-schedules.ts";
 import { handleBillionContext, handleThinking } from "../src/ws/handlers-settings.ts";
-import { handleFolderOrder, handleFolderPin } from "../src/ws/handlers-folders.ts";
+import { handleChatOrder, handleFolderDelete, handleFolderOrder, handleFolderPin, handleFolderRename } from "../src/ws/handlers-folders.ts";
 import { handleAnswer, handleDelegateCancel, handlePushDecide } from "../src/ws/handlers-interactions.ts";
 import { handleBuildStatus } from "../src/ws/handlers-system.ts";
 import { handleMcpReconnect } from "../src/ws/handlers-secrets.ts";
+import { loadChatOrder } from "../src/folders/chat-order.ts";
+import { ConversationIndex } from "../src/chats/conversation-index.ts";
 import { dispatchWsMessage } from "../src/ws/router.ts";
 import type { WsSession } from "../src/ws/session.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
@@ -281,6 +283,153 @@ test("ws-router folder-order: folders no chat uses are filtered out before savin
 	await handleFolderOrder(ctx, socket, { type: "folder.order", folders: ["b", "nope", "a", ""] });
 	assert.deepEqual(ctx.folderPins, ["b", "a"], "only folders a chat uses survive, order preserved");
 	assert.deepEqual(sent, [chatsPayload], "the refreshed chat list is sent once");
+});
+
+test("ws-router chat-order: only this folder's root chats survive (fork, main, other folder, unknown and duplicate ids dropped), the file is saved and the chat list sent", async () => {
+	const sent: ServerMessage[] = [];
+	const dataDir = mkdtempSync(join(tmpdir(), "pdw-ws-chat-order-"));
+	const chatsPayload = { type: "chats" } as unknown as ServerMessage;
+	const ctx = {
+		config: { dataDir },
+		root: { id: 9 },
+		chatOrder: {} as Record<string, number[]>,
+	} as unknown as AppContext;
+	const socket = {
+		chatRows: () => [
+			{ id: 1, folder: "work" },
+			{ id: 2, folder: "work" },
+			{ id: 3, folder: "work", parentId: 1 },
+			{ id: 4, folder: "notes" },
+			{ id: 9, folder: "work" },
+		],
+		chatList: async () => chatsPayload,
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleChatOrder(ctx, socket, { type: "chat.order", folder: "work", chats: [2, 3, 4, 99, 2, 9, 1] });
+	assert.deepEqual(ctx.chatOrder, { work: [2, 1] }, "fork 3 follows its parent, main 9 stays last by rule, 4/99 are not work roots, duplicate 2 keeps first place");
+	assert.deepEqual(loadChatOrder(dataDir), { work: [2, 1] }, "the order is persisted to chat-order.json");
+	assert.deepEqual(sent, [chatsPayload], "the refreshed chat list is sent once");
+});
+
+test("ws-router chat-order: a folder no chat uses is refused and the saved order is unchanged", async () => {
+	const sent: ServerMessage[] = [];
+	const ctx = {
+		config: { dataDir: "/nonexistent" },
+		root: { id: 9 },
+		chatOrder: { work: [1] },
+	} as unknown as AppContext;
+	const socket = {
+		chatRows: () => [{ id: 1, folder: "work" }],
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleChatOrder(ctx, socket, { type: "chat.order", folder: "nope", chats: [1] });
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "No chat uses that folder." }], "unused folder sends the error reply");
+	assert.deepEqual(ctx.chatOrder, { work: [1] }, "saved order unchanged for a refused reorder");
+});
+
+test("ws-router chat-order: an empty cleaned list deletes the folder key (back to the default order)", async () => {
+	const sent: ServerMessage[] = [];
+	const dataDir = mkdtempSync(join(tmpdir(), "pdw-ws-chat-order-"));
+	const chatsPayload = { type: "chats" } as unknown as ServerMessage;
+	const ctx = {
+		config: { dataDir },
+		root: { id: 9 },
+		chatOrder: { work: [2, 1] } as Record<string, number[]>,
+	} as unknown as AppContext;
+	const socket = {
+		chatRows: () => [{ id: 1, folder: "work" }, { id: 2, folder: "work" }],
+		chatList: async () => chatsPayload,
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleChatOrder(ctx, socket, { type: "chat.order", folder: "work", chats: [] });
+	assert.deepEqual(ctx.chatOrder, {}, "the folder key is deleted, so the folder falls back to newest-first");
+	assert.deepEqual(loadChatOrder(dataDir), {});
+	assert.deepEqual(sent, [chatsPayload]);
+});
+
+
+test("ws-router chat-order: a non-array chats payload is refused and the saved order is unchanged", async () => {
+	const sent: ServerMessage[] = [];
+	const ctx = {
+		config: { dataDir: "/nonexistent" },
+		root: { id: 9 },
+		chatOrder: { work: [2, 1] },
+	} as unknown as AppContext;
+	const socket = {
+		chatRows: () => [{ id: 1, folder: "work" }, { id: 2, folder: "work" }],
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleChatOrder(ctx, socket, { type: "chat.order", folder: "work", chats: "2,1" as unknown as number[] });
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "Chats must be an array." }], "non-array payload sends the error reply");
+	assert.deepEqual(ctx.chatOrder, { work: [2, 1] }, "saved order unchanged, not wiped by a malformed payload");
+});
+
+test("ws-router folder-rename: handler wiring moves the chatOrder key to the new folder and persists it", async () => {
+	const sent: ServerMessage[] = [];
+	const dataDir = mkdtempSync(join(tmpdir(), "pdw-ws-folder-rename-order-"));
+	const chatsPayload = { type: "chats" } as unknown as ServerMessage;
+	const ctx = {
+		config: { dataDir },
+		backend: { replaceKind: () => {} },
+		chatFolders: { "1": "work", "2": "work", "3": "notes" },
+		workspaceConfigs: { work: {} },
+		folderPins: [] as string[],
+		voiceChats: {} as Record<string, string>,
+		chatOrder: { work: [2, 1], notes: [3] },
+		folderRules: { renameFolder: () => {} },
+	} as unknown as AppContext;
+	const socket = {
+		chatUsesFolder: () => true,
+		renameFolderOnRunner: async () => true,
+		applyFolder: async () => {},
+		chatList: async () => chatsPayload,
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleFolderRename(ctx, socket, { type: "folder.rename", folder: "work", newFolder: "jobs" });
+	assert.deepEqual(ctx.chatOrder, { notes: [3], jobs: [2, 1] }, "order key migrated work -> jobs, notes untouched");
+	assert.deepEqual(loadChatOrder(dataDir), { notes: [3], jobs: [2, 1] }, "migrated order persisted");
+	assert.deepEqual(sent, [{ type: "folder-renamed", folder: "work", newFolder: "jobs" }, chatsPayload], "renamed reply then chat list sent");
+});
+
+test("ws-router folder-delete: handler wiring drops the chatOrder key via the plan and persists it", async () => {
+	const sent: ServerMessage[] = [];
+	const dataDir = mkdtempSync(join(tmpdir(), "pdw-ws-folder-delete-order-"));
+	const chatsPayload = { type: "chats" } as unknown as ServerMessage;
+	const index = new ConversationIndex();
+	index.add({ id: 1, parentId: null, taskOwned: false });
+	index.add({ id: 2, parentId: null, taskOwned: false });
+	index.add({ id: 3, parentId: null, taskOwned: false });
+	const ctx = {
+		config: { dataDir },
+		backend: { replaceKind: () => {} },
+		conversationIndex: index,
+		chatState: { forget: () => {} },
+		chatActivity: {},
+		subagentParents: {},
+		titles: {},
+		chatInstructions: {},
+		hiddenChats: new Set<string>(),
+		chatFolders: { "1": "work", "2": "work", "3": "notes" },
+		workspaceConfigs: { work: {} },
+		folderPins: ["work", "notes"],
+		voiceChats: { work: "1" } as Record<string, string>,
+		chatOrder: { work: [2, 1], notes: [3] },
+		folderRules: { set: () => {}, forgetLegacy: () => {} },
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 3 },
+		chatUsesFolder: () => true,
+		reauthed: () => true,
+		deleteFolderOnRunner: async () => true,
+		removeSchedulesFor: () => {},
+		chatList: async () => chatsPayload,
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleFolderDelete(ctx, socket, { type: "folder.delete", folder: "work" });
+	assert.deepEqual(ctx.chatOrder, { notes: [3] }, "work order key dropped via plan.chatOrder, notes untouched");
+	assert.deepEqual(loadChatOrder(dataDir), { notes: [3] }, "pruned order persisted");
+	assert.deepEqual([...ctx.hiddenChats].sort(), ["1", "2"], "folder chats hidden");
+	assert.deepEqual(sent, [{ type: "folder-deleted", folder: "work" }, chatsPayload], "deleted reply then chat list sent");
 });
 
 test("ws-router mcp-reconnect: reconnecting through ctx.mcp replies with the session mcpReply (no token window needed)", async () => {

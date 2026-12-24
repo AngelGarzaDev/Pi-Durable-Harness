@@ -82,8 +82,9 @@ test("app.js still makes folder rows draggable, and a drop keeps pin membership"
 });
 
 test("app.js takes the pinned list from the chats message and orders the sidebar with it", () => {
-	assert.match(js, /renderChats\(msg\.chats, msg\.granted, msg\.pinned\)/);
-	assert.match(js, /orderFolderGroups\(groupByFolder\(appState.lastChats, appState.mainChatId\), appState.lastPinned\)/);
+	// CHAT-REORDER flip (same strength): renderChats also carries msg.chatOrder.
+	assert.match(js, /renderChats\(msg\.chats, msg\.granted, msg\.pinned, msg\.chatOrder\)/);
+	assert.match(js, /orderFolderGroups\(groupByFolder\(appState\.lastChats, appState\.mainChatId, appState\.lastChatOrder\), appState\.lastPinned\)/);
 });
 
 test("the server accepts folder.pin, folder.move and folder.order and sends the pinned list", () => {
@@ -92,6 +93,8 @@ test("the server accepts folder.pin, folder.move and folder.order and sends the 
 	assert.match(router, /"folder.pin": handleFolderPin,/);
 	assert.match(router, /"folder.move": handleFolderMove,/);
 	assert.match(router, /"folder.order": handleFolderOrder,/);
+	assert.match(router, /"chat.order": handleChatOrder,/);
+	assert.match(server, /chatOrder: ctx\.chatOrder/);
 	// F5-2 flip: chatList reads the reassigned field as ctx.folderPins (no local snapshot alias).
 	assert.match(server, /pinned: ctx\.folderPins/);
 });
@@ -100,6 +103,8 @@ test("folder rows show a grab cursor and a drop target style", () => {
 	const css = readFileSync(join(root, "public/app.css"), "utf8");
 	assert.match(css, /#chats \.folder-row \{ cursor: grab/);
 	assert.match(css, /\.folder-row\.drop-target/);
+	assert.match(css, /#chats \.chat-row\[draggable="true"\] \{ cursor: grab; \}/, "draggable chat rows (PLAN CHAT-REORDER) show the same grab cursor");
+	assert.match(css, /#chats \.chat-row\.drop-target \{ box-shadow: inset 0 2px 0 var\(--text\); \}/);
 });
 
 test("the server pin/order handlers accept folders chats actually use, including Unfiled chat-<id>", () => {

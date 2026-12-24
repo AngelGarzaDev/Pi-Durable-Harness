@@ -2,6 +2,7 @@
 // without a server. The server deletes the files on the runner first; only a success reaches this cleanup, so a
 // runner failure changes nothing. Chats are hidden (like chat delete: history stays in storage), never hard-deleted.
 import type { ChatFolders } from "./chat-folder.js";
+import type { ChatOrder } from "./chat-order.js";
 import type { WorkspaceConfigs } from "./workspace-config.js";
 import type { SecretGrants } from "../secrets/secret-grants.js";
 
@@ -17,6 +18,7 @@ export type FolderDeletePlan = {
 	folderPins: string[];
 	grants: SecretGrants;
 	voiceChats: Record<string, string>;
+	chatOrder: ChatOrder;
 };
 
 export function planFolderDelete(args: {
@@ -26,6 +28,7 @@ export function planFolderDelete(args: {
 	folderPins: string[];
 	grants: SecretGrants;
 	voiceChats: Record<string, string>;
+	chatOrder: ChatOrder;
 }): FolderDeletePlan {
 	const { folder } = args;
 	const chatIds = chatsInFolder(args.chatFolders, folder);
@@ -37,6 +40,8 @@ export function planFolderDelete(args: {
 	delete grants[folder];
 	const voiceChats: Record<string, string> = { ...args.voiceChats };
 	delete voiceChats[folder];
+	const chatOrder: ChatOrder = { ...args.chatOrder };
+	delete chatOrder[folder];
 	return {
 		folder,
 		chatIds,
@@ -45,5 +50,6 @@ export function planFolderDelete(args: {
 		folderPins: args.folderPins.filter((f) => f !== folder),
 		grants,
 		voiceChats,
+		chatOrder,
 	};
 }
