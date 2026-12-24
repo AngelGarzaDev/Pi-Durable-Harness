@@ -15,7 +15,7 @@ import { handleSubmit } from "../src/ws/handlers-chat.ts";
 import { handlePortalHostAdd, handlePortalHostRemove, handlePortalKeygen, handlePortalTest, handleSecretsRemove, handleSecretsSet } from "../src/ws/handlers-secrets.ts";
 import { handlePushAllowSet, handlePushDecide } from "../src/ws/handlers-interactions.ts";
 import { handleWorkspaceConfig } from "../src/ws/handlers-folders.ts";
-import { handleChatInstructions, handleSettings } from "../src/ws/handlers-settings.ts";
+import { handleBillionContext, handleChatInstructions, handleChatModel, handleDelegates, handleKeepGoing, handleSettings, handleThinking } from "../src/ws/handlers-settings.ts";
 import { handleScheduleAdd, handleScheduleDelete, handleScheduleRun, handleScheduleToggle } from "../src/ws/handlers-schedules.ts";
 import { handleAudioUrl } from "../src/ws/handlers-system.ts";
 import type { WsSession } from "../src/ws/session.ts";
@@ -766,6 +766,185 @@ test("ws-replies settings.chat-instructions: a good save updates the map, applie
 	assert.equal(applyCalls, 1);
 	assert.deepEqual(sent, [{ type: "chat-instructions", conversationId: 7, instructions: "new text" }]);
 });
+
+// --- CHILD-CONTROLS: per-chat controls on task-owned subagent chats -------------------
+// A subagent chat keeps its spawn-time model/thinking/instructions and its parent switches
+// (CHILD-SETTINGS), so per-chat writes under the child id must refuse honestly instead of
+// storing an override and replying as if applied. Forking is the workaround. BC protection
+// patches (no `on`) are the exception: the BC hooks resolve protection per conversation id
+// at request time, so they genuinely take effect in the child.
+
+test("child-controls chat-model: task-owned chat is refused, nothing stored or applied", async () => {
+	const sent: ServerMessage[] = [];
+	let updateCalls = 0;
+	let applyCalls = 0;
+	const ctx = {
+		conversationIndex: { get: (n: number) => (n === 9 ? { id: 9, parentId: null, taskOwned: true } : undefined) },
+		subagentParents: {},
+		chatModels: { update: () => { updateCalls++; } },
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 9 },
+		applyChat: async () => { applyCalls++; },
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleChatModel(ctx, socket, { type: "settings.chat-model", modelId: "claude-haiku-5-5" });
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "This chat is a subagent: it keeps the model it was spawned with, so per-chat model changes do not apply. Fork this chat to change its model." }], "honest refusal reply");
+	assert.equal(updateCalls, 0, "no own-id override stored");
+	assert.equal(applyCalls, 0, "applyChat not reached");
+});
+
+test("child-controls chat-model: subagentParents-only child is refused too", async () => {
+	const sent: ServerMessage[] = [];
+	let updateCalls = 0;
+	const ctx = {
+		conversationIndex: { get: () => undefined },
+		subagentParents: { "9": { role: "worker", parentId: "7" } },
+		chatModels: { update: () => { updateCalls++; } },
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 9 },
+		applyChat: async () => assert.fail("applyChat must not run for a refused subagent model change"),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleChatModel(ctx, socket, { type: "settings.chat-model", modelId: "claude-haiku-5-5" });
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "This chat is a subagent: it keeps the model it was spawned with, so per-chat model changes do not apply. Fork this chat to change its model." }]);
+	assert.equal(updateCalls, 0);
+});
+
+test("child-controls thinking: task-owned chat is refused, store untouched", async () => {
+	const sent: ServerMessage[] = [];
+	let updateCalls = 0;
+	let applyCalls = 0;
+	const ctx = {
+		conversationIndex: { get: (n: number) => (n === 9 ? { id: 9, parentId: null, taskOwned: true } : undefined) },
+		subagentParents: {},
+		thinking: { update: () => { updateCalls++; return "high"; } },
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 9 },
+		applyChat: async () => { applyCalls++; },
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleThinking(ctx, socket, { type: "settings.thinking", level: "high" });
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "This chat is a subagent: it keeps the thinking level it was spawned with, so per-chat thinking changes do not apply. Fork this chat to change it." }]);
+	assert.equal(updateCalls, 0);
+	assert.equal(applyCalls, 0);
+});
+
+test("child-controls delegates: task-owned toggle is refused (switch reads parent)", async () => {
+	const sent: ServerMessage[] = [];
+	let updateCalls = 0;
+	let applyCalls = 0;
+	const ctx = {
+		conversationIndex: { get: (n: number) => (n === 9 ? { id: 9, parentId: null, taskOwned: true } : undefined) },
+		subagentParents: {},
+		delegates: { update: () => { updateCalls++; return false; } },
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 9 },
+		applyChat: async () => { applyCalls++; },
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleDelegates(ctx, socket, { type: "settings.delegates", on: false });
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "This chat is a subagent: its delegates switch is read from the parent chat, so this toggle does not apply. Fork this chat to change it." }]);
+	assert.equal(updateCalls, 0);
+	assert.equal(applyCalls, 0);
+});
+
+test("child-controls keep-going: task-owned frame is refused, store untouched", async () => {
+	const sent: ServerMessage[] = [];
+	let updateCalls = 0;
+	let applyCalls = 0;
+	const ctx = {
+		conversationIndex: { get: (n: number) => (n === 9 ? { id: 9, parentId: null, taskOwned: true } : undefined) },
+		subagentParents: {},
+		keepGoing: { update: () => { updateCalls++; return { on: true, maxContinues: 5 }; } },
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 9 },
+		applyChat: async () => { applyCalls++; },
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleKeepGoing(ctx, socket, { type: "settings.keep-going", on: true, maxContinues: 5 });
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "This chat is a subagent: its keep-going switch is read from the parent chat, so this toggle does not apply. Fork this chat to change it." }]);
+	assert.equal(updateCalls, 0);
+	assert.equal(applyCalls, 0);
+});
+
+test("child-controls billion-context: `on` toggle refused on task-owned, protection-only allowed", async () => {
+	const sent: ServerMessage[] = [];
+	let updateCalls = 0;
+	let patchCalls = 0;
+	let applyCalls = 0;
+	const stored: Record<string, unknown> = { on: true };
+	const ctx = {
+		conversationIndex: { get: (n: number) => (n === 9 ? { id: 9, parentId: null, taskOwned: true } : undefined) },
+		subagentParents: {},
+		billionContext: {
+			update: () => { updateCalls++; },
+			updateProtection: (_id: number, patch: Record<string, unknown>) => { patchCalls++; Object.assign(stored, patch); return { ...stored }; },
+			configFor: () => ({ ...stored }),
+		},
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 9 },
+		applyChat: async () => { applyCalls++; },
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleBillionContext(ctx, socket, { type: "settings.billion-context", on: false });
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "This chat is a subagent: its billion-context switch is read from the parent chat, so this toggle does not apply. Fork this chat to change it." }], "on toggle refused");
+	assert.equal(updateCalls, 0, "switch store untouched");
+	assert.equal(applyCalls, 0, "applyChat not reached for the refused toggle");
+	sent.length = 0;
+	await handleBillionContext(ctx, socket, { type: "settings.billion-context", protectedTools: ["bash"] });
+	assert.equal(patchCalls, 1, "protection-only patch still applies in the child (resolved per conversation id)");
+	assert.equal(applyCalls, 1, "protection frame still applies the chat");
+	assert.deepEqual(sent, [{ type: "billioncontext", conversationId: 9, on: true, config: { on: true, protectedTools: ["bash"] } }], "protection reply unchanged");
+});
+
+test("child-controls chat-instructions: task-owned chat is refused, nothing persisted", async () => {
+	const sent: ServerMessage[] = [];
+	let saves = 0;
+	let applyCalls = 0;
+	const ctx = {
+		config: { dataDir: tempDir("pdw-child-instructions-") },
+		backend: { loadKind: () => new Map(), replaceKind: () => { saves++; } },
+		conversationIndex: { get: (n: number) => (n === 9 ? { id: 9, parentId: null, taskOwned: true } : undefined) },
+		subagentParents: {},
+		chatInstructions: { "9": "old text" },
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 9 },
+		applyChat: async () => { applyCalls++; },
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleChatInstructions(ctx, socket, { type: "settings.chat-instructions", text: "new text" });
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "This chat is a subagent: it keeps the role prompt it was spawned with, so per-chat instructions do not apply. Fork this chat to change them." }]);
+	assert.equal(saves, 0, "nothing persisted");
+	assert.deepEqual(ctx.chatInstructions, { "9": "old text" }, "in-memory map unchanged");
+	assert.equal(applyCalls, 0);
+});
+
+test("child-controls control: thinking on a normal chat still applies and replies", async () => {
+	const sent: ServerMessage[] = [];
+	let applyCalls = 0;
+	const ctx = {
+		conversationIndex: { get: () => undefined },
+		subagentParents: {},
+		thinking: { update: (_id: number, level: string | null) => level },
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 7 },
+		applyChat: async () => { applyCalls++; },
+		settingsFor: () => ({ thinkingLevel: "off" }),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleThinking(ctx, socket, { type: "settings.thinking", level: "high" });
+	assert.equal(applyCalls, 1);
+	assert.deepEqual(sent, [{ type: "thinking", conversationId: 7, level: "high", global: "off" }]);
+});
+
 
 // --- Bug 3: mutate-before-persist (schedules) -------------------------------------------
 
