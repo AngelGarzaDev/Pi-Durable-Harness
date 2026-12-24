@@ -249,3 +249,10 @@ F5 residual NOTE (non-blocking): scroll listener still drops a hidden anchor on 
 
 ## agent_a - SCROLL-ON-SEND closed (2026-12-24)
 PR711 merged bd047344 pinned 3cce52ca, CI green (test + compose-config) after checkJs cast fix 3cce52c answering CI annotations TS2339 (Element dataset/offsetHeight, app.js:1036,1037,1750,1752). Reviewer APPROVE-WITH-NOTES incl. F5 residual note recorded earlier. Claim SCROLL-ON-SEND released at closeout; PI-ROAM-BENCH claim d216afa kept (Card D still blocked on owner Muse inputs). Owner owed: prod hand-redeploy, then visual check of pin/release/manual-cancel.
+
+## agent_a — ASK-BOX-THEME independent review (2026-12-24)
+- Delegation log: reviewer, goal = review full diff of agent/a-ask-box-theme vs origin/main (CSS-only ask_user question/answer box restyle). Verdict: APPROVE-WITH-NOTES.
+- Finding 1 (Medium, pre-existing, accepted): error/no-answer ask results render kind-error (public/app.js:396 isError branch), so neither new question-box rule applies; row stays a plain error row. Confirmed intentional ("a no-answer error stays an error row", public/views/kind-view.js:41-45); restyling with user/question tokens would erase error semantics. Accepted as-is; not a regression from this diff. Follow-up error-tinted box = owner decision, not blocking.
+- Finding 2 (Low, no change): colour tokens exactly reuse dock question cards (--question-bg/--question-border) and user bubbles (--user/--user-text); geometry intentionally keeps .55rem .8rem so the icon offset stays coherent.
+- Finding 3 (Low, fix applied by lead): tests/kind-tags.test.ts answer pin covered only background; strengthened same-commit to also pin border + color. Icon selector .kind-question > .kind-icon is broader than the box rules but harmless (only producers are app.js:396,418; matches existing .kind-answer style) — left unchanged.
+- Reviewer reran targeted suites: align-fix+kind-tags+ask 17/17, css-parts 11/11; app.js/kind-view/index.html diff = 0 lines. Visual check still owed by owner after hand-redeploy.

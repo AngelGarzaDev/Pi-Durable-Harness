@@ -423,6 +423,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .kind-icon svg { width: 18px; height: 18px; }
 /* ICON-ALIGN: gutter icons drop to their box's headline line (the box's top padding), not the box top. */
 .kind-answer > .kind-icon, .fold-row > .kind-icon { padding-top: .55rem; }
+.kind-question > .kind-icon { padding-top: .55rem; } /* ASK-BOX-THEME: question icon drops to its .55rem box headline, like kind-answer */
 .kind-steer > .kind-icon { padding-top: .6rem; }
 .run-row > .kind-icon, .kind-subagent:has(.subagent-report-row) > .kind-icon { padding-top: .75rem; }
 .kind-thinking > .kind-icon { padding-top: .2rem; }
@@ -463,7 +464,8 @@ details.tool.kind-error { border-left-color: var(--err); }
 .entry > .kind-answer .kind-body { background: var(--surface); border: 1px solid color-mix(in srgb, var(--k-answer) 32%, transparent); border-radius: var(--radius-lg); padding: .55rem .8rem; }
 .kind-answer .role { display: block; margin-bottom: .3rem; color: var(--k-answer); font-size: var(--fs-label); font-weight: 600; }
 .kind-answer .md { color: var(--text); }
-.entry > .kind-question .kind-body { background: var(--surface); border: 1px solid color-mix(in srgb, var(--k-question) 45%, transparent); border-radius: var(--radius-lg); padding: .55rem .8rem; }
+.entry > .kind-question .kind-body { background: var(--question-bg); border: 1px solid var(--question-border); border-radius: var(--radius-lg); padding: .55rem .8rem; } /* ASK-BOX-THEME: match the dock .question cards (was surface + 45% grey --k-question slab) */
+.entry > .tool-result.kind-question .kind-body { background: var(--user); border: 1px solid var(--user); color: var(--user-text); } /* ASK-BOX-THEME: the user answer reads as a user bubble */
 .entry > .kind-you .kind-body, .entry > .kind-spoken .kind-body { background: var(--user); border-radius: var(--radius-lg); padding: .6rem .95rem; color: var(--user-text); }
 .entry > .kind-steer .kind-body { background: transparent; border: 1px solid var(--k-you); border-radius: var(--radius-lg); padding: .6rem .95rem; color: var(--user-text); }
 .msg-label { display: flex; align-items: baseline; gap: .5rem; font-size: var(--fs-label); font-weight: 600; color: var(--user-label); margin-bottom: .3rem; }

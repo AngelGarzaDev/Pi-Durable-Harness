@@ -85,6 +85,9 @@ test("app.js wires kinds through items(), the box builder and tool rows (statics
 	assert.match(cssAsk, /\.entry > \.kind-question,/, "question rows use the kind gutter grid");
 	assert.match(cssAsk, /\.kind-question \{ --kind: var\(--k-question\); \}/, "question rows take the question token");
 	assert.match(cssAsk, /\.kind-question \.kind-body \{/, "question rows render as boxes");
+	assert.match(cssAsk, /\.kind-question \.kind-body \{ background: var\(--question-bg\); border: 1px solid var\(--question-border\);/, "ASK-BOX-THEME: question boxes use the dock question-card tokens");
+	assert.match(cssAsk, /\.tool-result\.kind-question \.kind-body \{ background: var\(--user\); border: 1px solid var\(--user\); color: var\(--user-text\);/, "ASK-BOX-THEME: ask answers use the user bubble tokens");
+	assert.match(cssAsk, /\.kind-question > \.kind-icon \{ padding-top: \.55rem; \}/, "ASK-BOX-THEME: question gutter icon aligns with the box headline");
 	assert.match(app, /kindClass\(it\.kind\)/, "blocks and tool rows get the kind class");
 	assert.match(app, /kindIcon\(it\.kind\)/, "blocks get the gutter icon");
 	assert.match(app, /kind: pill\.kind \?\? "event"/, "pills carry the pillFor kind");
