@@ -4,8 +4,9 @@ import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { ConversationBusy, LiveDoc } from "@earendil-works/pi-durable";
 import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, publicApiKeys, revokeApiKey } from "./secrets/api-keys.js";
 import { audioUrlsNow, bootstrapPostHarness, bootstrapPreHarness, makeVoice, pruneChatMapsFor } from "./bootstrap.js";
-import { isTurboTtsModel } from "./integrations/audio-settings.js";
+import { DEFAULT_TTS_MODEL, isTurboTtsModel } from "./integrations/audio-settings.js";
 import { deleteVoiceSample, loadVoiceSampleMeta, saveVoiceSample, setVoiceSampleEnrolled, validateVoiceSample, voiceSampleMime } from "./integrations/voice-sample.js";
+import { probeTtsModels } from "./integrations/voice.js";
 import type { AppContext, AppRuntime, OpenedAppContext } from "./app-context.js";
 import { clampMaxContinues } from "./agent/keep-going.js";
 import { latestTurnLimitCheck } from "./agent/turn-limit.js";
@@ -521,6 +522,23 @@ async function readBodyBytes(req: import("node:http").IncomingMessage, limit: nu
 	return Buffer.concat(chunks);
 }
 
+// GET /tts-models: probe the configured TTS server (saved URL only, never request-supplied) for its
+// model list so the Voice panel dropdown can offer real choices. Fallbacks (current saved model and
+// the turbo default) keep the list usable when the server is off or exposes no models endpoint.
+async function handleTtsModels(res: import("node:http").ServerResponse): Promise<void> {
+	const reply = (status: number, payload: unknown): void => { res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(payload)); };
+	const urls = audioUrlsNow(config);
+	const probed = urls.ttsUrl ? await probeTtsModels(urls.ttsUrl) : { models: [] as string[], reachable: false };
+	const models: string[] = [];
+	const seen = new Set<string>();
+	for (const id of [...probed.models, urls.ttsModel, ...(probed.models.length ? [] : [DEFAULT_TTS_MODEL])]) {
+		const t = typeof id === "string" ? id.trim() : "";
+		const key = t.toLowerCase();
+		if (t && !seen.has(key)) { seen.add(key); models.push(t); }
+	}
+	const notice = probed.reachable ? undefined : urls.ttsUrl ? "Could not reach the TTS server; showing saved/default models." : "No TTS server address is configured; showing saved/default models.";
+	reply(200, { ok: true, models, reachable: probed.reachable, configured: !!urls.ttsUrl, ...(notice ? { notice } : {}) });
+}
 // POST /voice-sample: raw sample bytes as the body, file name in x-file-name (URL-encoded), the same shape
 // as /upload but app-side only: a voice sample must never land in a runner workspace. Authenticated like
 // every non-open path above. The sample is saved unenrolled, then enrolment with the configured TTS server
@@ -637,6 +655,12 @@ const server = createServer(async (req, res) => {
 		} else {
 			res.writeHead(401).end("unauthorized");
 		}
+		return;
+	}
+	if (url.pathname === "/tts-models" && req.method === "GET") {
+		await handleTtsModels(res).catch((error) => {
+			if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: publicError(error) }));
+		});
 		return;
 	}
 	if (url.pathname === "/voice-sample" && req.method === "POST") {
