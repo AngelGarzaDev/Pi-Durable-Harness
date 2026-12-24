@@ -39,3 +39,9 @@
 // via testServer/testHarness (/v1/testing) should run before any
 // live-model pilot; (3) no run has been driven through this sketch yet.
 export const benchDriveSketch = "see header";
+
+// Reviewer M5 note (apply when this sketch is built): completion must
+// snapshot a cursor from answer() BEFORE send, witness a working state
+// after send, then require idle AND a new answer past the cursor.
+// answers are oldest-first and capped at ANSWER_ENTRIES_MAX (100), so
+// compare by the at timestamp and count, never by position alone.

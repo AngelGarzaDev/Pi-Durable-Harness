@@ -3,6 +3,8 @@
 # stacks (pi-durable-web:8787, pi-durable-prod:8790) or any other project.
 # Prereq: ROAM_SRC on htpc holds the pinned earendil-works/pi checkout
 # (583bd4056f717d8fb42f518c91e432e72e9d5aff) already npm ci + built (runbook).
+name: pi-roam-bench-a
+
 services:
   roam:
     image: node:26
@@ -17,7 +19,7 @@ services:
     environment:
       PI_ROAM_PI_ENV_DAEMONS: "${PI_ROAM_PI_ENV_DAEMONS:-}"
     ports:
-      - "18787:8799"
+      - "127.0.0.1:18787:8799"
     volumes:
       - "${ROAM_SRC:?set ROAM_SRC to the pinned pi checkout on htpc}:/src/pi:z"
       - bench-home:/home/node

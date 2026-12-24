@@ -21,6 +21,7 @@ project pi-roam-bench-a on htpc; production stacks on this host
 On htpc (user piagent; docker via sudo -n docker):
 
     sudo -n docker pull node:26
+    # image digest recorded 2026-12-24: sha256:92161bd46fb90ae229ff170d73c37f231bb152f52d2264b72b8ac5d00c760f21
     mkdir -p ~/pi-roam-bench-a
     cd ~/pi-roam-bench-a
     git init pi && cd pi
@@ -45,13 +46,13 @@ daemon; terminals plugin needs it). Record which mode the smoke used.
 Boot (foreground server; supervisor-less smoke):
 
     cd ~/pi-roam-bench-a   # with bench/pi-roam/compose.yaml copied here
-    ROAM_SRC=$HOME/pi-roam-bench-a/pi sudo -n docker compose \
+    sudo -n env ROAM_SRC="$HOME/pi-roam-bench-a/pi" docker compose \
       -p pi-roam-bench-a up -d roam
     curl -s http://127.0.0.1:18787/ | head -c 200   # page smoke
 
 Evidence (2026-12-24, agent_a): build5 logs ended BUILD_EXIT:0
 (npm ci --ignore-scripts && hydrate:model-data && build; coding-agent
-bundle 93 files). Two htpc lessons, both required: (1) SELinux — bind
+bundle 93 files). Two htpc lessons, both required (build as uid 1002 with HOME=/tmp; boot as the image node user): (1) SELinux — bind
 mounts under /var/home/piagent are label-denied, so :z is mandatory on
 the source bind (builds 1-4 died with npm EUSAGE downstream of
 unreadable package-lock.json); (2) run as the image `node` user, not a
@@ -96,3 +97,11 @@ plugin needs the daemon, session boot did not.
 Blocked until owner supplies: Muse Ember 1.1 endpoint + key location
 (secrets store/env on htpc) and a budget cap. Pilot timing budget and
 results-location confirmation likewise owed (STATE "Needs the user").
+
+## Results schema addendum (reviewer M6)
+
+Each results.jsonl row also records: hostSpec, workerIdleSeconds (time all session workers were idle before completion was declared), tokensBySession (per-session token counts where the provider reports them), runs and turns definitions (a run = one SessionControl send to its idle transition; a turn = one model round-trip inside the run). Write results outside the target workspaces.
+
+## Teardown
+
+After a pilot or failed run: stop and remove only pi-roam-bench-a containers (filter by the pi-roam-bench-a name prefix), never run compose down with the volume flag on shared names, and keep the pinned checkout, bench-home, and node:26 image for the next run unless the user says otherwise. bench-home holds owner-session state (sign-in tokens); treat it as secret-bearing state and never commit or copy it into the repo.

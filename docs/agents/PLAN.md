@@ -146,7 +146,7 @@ User task (verbatim): 'I would like you to analyze how PI Roam works...' (full w
 - Depends on: Card A.
 - Needs: owner permission 'Use docker on htpc as necessary.' (given); node:26 image pull on htpc (own project pi-roam-bench-a only; never pi-durable-web:8787 / pi-durable-prod:8790 / llama_cpp:9931).
 - Build: bench/pi-roam/compose.yaml + runbook.md; on htpc: own dir ~/pi-roam-bench-a/pi at pinned sha, detached named build container (npm ci --ignore-scripts + hydrate:model-data + build), compose up -p pi-roam-bench-a, host port 18787.
-- Acceptance: pinned checkout on htpc at sha; build container exits 0 (logs recorded); bench Pi answers on 127.0.0.1:18787 (page smoke); pi-env daemon mode recorded (released binaries via PI_ROAM_PI_ENV_DAEMONS or documented partial mode).
+- Acceptance: pinned checkout on htpc at sha; build container exits 0 (logs recorded); bench Pi answers on 127.0.0.1:18787 (status answers on 127.0.0.1:18787; 403 unauthenticated, page load NOT verified); pi-env daemon mode recorded (released binaries via PI_ROAM_PI_ENV_DAEMONS or documented partial mode).
 - Evidence 2026-12-24 (agent_a): build5 BUILD_EXIT:0 (mount :z + uid 1002; builds 1-4 SELinux-label denied); boot as image `node` user answered status {kind:running,port:8799,version:1.11.0,workers:[]}; GET / 403 (owner sign-in admission; owner link not used); pi-env daemon NOT set (partial mode). Runbook §1 records both lessons.
 
 ### Card C — harness skeleton + tests [ ]

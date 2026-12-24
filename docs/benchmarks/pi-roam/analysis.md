@@ -12,6 +12,12 @@ changed between two fetches on 2026-12-24), so every claim below is cited
 to that commit's docs: apps/roam/README.md, docs/sessions.md,
 docs/things.md, docs/developing.md, docs/testing.md, src/bin.ts.
 
+## User task (verbatim)
+
+> "I'd like you to analyze how PI Roam works. I would like you to focus on how multiple main agents can coordinate and work on the same task or project at once, and the the way they do it. Then compare to how we do it. Then, I would like you to set up a set of benchmarking tests. Pi Roam with multiple main agents vs Pi Durable Web. You can use Muse Ember 1.1. The goal is to see whether Pi Roam's multiple agents are able to perform coding tasks faster and more efficiently than a single agent on Pi Durable web. Before you begin. Tell me what you are missing to complete this task."
+
+Follow-ups from the user: "Use docker on htpc as necessary." and "[Keep going]" (proceed with recorded defaults; owed inputs recorded in STATE Needs the user).
+
 ## What Pi Roam is
 
 One server per person ("One Pi per person: a server on your machine with a
@@ -183,3 +189,6 @@ for making a session was not pinned by the fetched docs (tools.ts lists
 make among agents' session-defaults tools; "__make"/"makeSession"/
 "sessions__make" had no matches) — verify against pinned src before the
 pilot.
+## Fairness addendum (reviewer M6)
+
+Both arms run on the same htpc host sequentially (same Docker host, same model route) so wall-clock is comparable; if an arm must run elsewhere, mark the row non-comparable and record hostSpec (cpu, ram, node version, model route) per run in the results row. Results files live outside the target workspaces so they cannot contaminate the scored tree.

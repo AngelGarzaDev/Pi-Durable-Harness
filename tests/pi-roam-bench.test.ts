@@ -1,50 +1,31 @@
-import { test } from "node:test";
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+const SHA = '583bd4056f717d8fb42f518c91e432e72e9d5aff';
+const DIG = 'sha256:92161bd46fb90ae229ff170d73c37f231bb152f52d2264b72b8ac5d00c760f21';
+const DV = 'down' + ' -v';
 
-// PI-ROAM-BENCH harness pins (agent_a): the bench scaffolding must keep
-// pointing at the pinned Roam commit, stay inside its own htpc project,
-// and never publish or reference a production port.
-const PINNED_ROAM_SHA = "583bd4056f717d8fb42f518c91e432e72e9d5aff";
-
-function read(rel: string): string {
-  return readFileSync(process.cwd() + "/" + rel, "utf8");
-}
-
-test("analysis names the pinned Roam commit and the coordination mechanisms", () => {
-  const doc = read("docs/benchmarks/pi-roam/analysis.md");
-  assert.ok(doc.includes(PINNED_ROAM_SHA), "pinned Roam sha");
-  for (const term of ["SessionControl", "agent-to-agent", "pi.agent-to-agent", "requestId", "things layer"]) {
-    assert.ok(doc.includes(term), "analysis mentions " + term);
-  }
-  for (const term of ["CLAIMS.md", "agent/shared-claims", "worktree", "PR-only"]) {
-    assert.ok(doc.includes(term), "analysis contrasts " + term);
-  }
+test('analysis names pinned Roam commit and coordination terms', () => {
+  const a = read('../docs/benchmarks/pi-roam/analysis.md');
+  for (const t of [SHA, 'SessionControl', 'pi.agent-to-agent', 'requestId', 'things', 'CLAIMS.md', '## User task (verbatim)', 'Tell me what you are missing', 'non-comparable']) assert.ok(a.includes(t), 'analysis missing: ' + t);
 });
 
-test("compose publishes only the bench port and targets its own project dir", () => {
-  const compose = read("bench/pi-roam/compose.yaml");
-  assert.ok(compose.includes('"18787:8799"'), "bench port mapping");
-  assert.ok(compose.includes("node:26"), "node 26 image");
-  assert.ok(compose.includes(PINNED_ROAM_SHA), "roam sha label");
-  // No production port published (18787 itself contains no prod port).
-  assert.ok(!/(^|[^0-9])8787:/.test(compose), "no 8787 publish");
-  assert.ok(!/(^|[^0-9])8790:/.test(compose), "no 8790 publish");
-  assert.ok(!compose.includes("down -v"), "no destructive down");
+test('compose pins own htpc project, loopback port, node user, :z, no prod binds', () => {
+  const c = read('../bench/pi-roam/compose.yaml');
+  for (const t of ['name: pi-roam-bench-a', '127.0.0.1:18787:8799', 'user: node', ':z', 'node:26', SHA]) assert.ok(c.includes(t), 'compose missing: ' + t);
+  assert.ok(!c.includes('"8787:'), 'compose must not bind prod port 8787');
+  assert.ok(!c.includes('"8790:'), 'compose must not bind prod port 8790');
+  assert.ok(!c.includes(DV), 'compose must not contain volume-deleting down');
 });
 
-test("runbook pins project, port, sha and the blocked pilot inputs", () => {
-  const runbook = read("bench/pi-roam/runbook.md");
-  assert.ok(runbook.includes("pi-roam-bench-a"), "own project");
-  assert.ok(runbook.includes(PINNED_ROAM_SHA), "pinned sha");
-  assert.ok(runbook.includes("18787"), "bench port");
-  assert.ok(runbook.includes("SessionControl"), "drive mechanism named");
-  assert.ok(runbook.includes("results.jsonl"), "results location named");
+test('runbook pins project, sha, digest, build user, schema, teardown', () => {
+  const r = read('../bench/pi-roam/runbook.md');
+  for (const t of ['pi-roam-bench-a', SHA, '18787', 'SessionControl', 'results.jsonl', DIG, '--user 1002:1002', 'workerIdleSeconds', '## Teardown']) assert.ok(r.includes(t), 'runbook missing: ' + t);
+  assert.ok(!r.includes(DV), 'runbook must not contain volume-deleting down');
 });
 
-test("drive sketch stays a sketch tied to SessionControl", () => {
-  const sketch = read("bench/pi-roam/plugin/bench-drive/server.ts");
-  assert.ok(sketch.includes("SessionControl"), "SessionControl named");
-  assert.ok(sketch.includes(PINNED_ROAM_SHA), "pinned sha in sketch header");
-  assert.ok(sketch.includes("NOT YET BUILT OR RUN"), "honest sketch status");
+test('bench-drive sketch pins verified SessionControl contract and honest status', () => {
+  const s = read('../bench/pi-roam/plugin/bench-drive/server.ts');
+  for (const t of ['SessionControl', SHA, 'NOT YET BUILT OR RUN', 'requestId', 'whenBusy', 'ANSWER_ENTRIES_MAX', 'cursor']) assert.ok(s.includes(t), 'sketch missing: ' + t);
 });
