@@ -118,6 +118,7 @@ const opened = await openHarness({
 		// replaces this with the scanned record when the closure fires during harness resume.
 		conversationIndex.add({ id: Number(childId), parentId: null, taskOwned: true });
 		},
+		contextLimitOf: (id) => pre.contextLimitResolver.fn?.(id),
 		harnessSettings: pre.harnessSettings,
 	});
 // Arch F5-2 (src/bootstrap.ts): the post-harness stores/loads run only after openHarness has
@@ -187,6 +188,15 @@ const ctx: AppContext = {
 	// shared-chat-watch registry is constructed below (nothing reads ctx.runtime before
 	// then — WorkingTracker/registry ctors fire no callbacks; see the assignment site).
 	runtime: undefined as unknown as AppRuntime,
+};
+// BC-LIMIT: the live context-limit resolver, assigned here (after ctx exists, before applyChat(root) and harness.resume() below). Delegate children keep no limit: they are excluded by the same predicate applyChat uses (a taskOwned index record, a subagentParents entry, or a delegate budget record), and the map fallback never holds an entry for them. A settings-resolution failure answers undefined rather than breaking a request.
+pre.contextLimitResolver.fn = (id) => {
+	if (conversationIndex.get(id)?.taskOwned === true || subagentParents[String(id)] !== undefined || delegates.budgetFor(String(id))?.parentId !== undefined) return undefined;
+	try {
+		return settingsFor(id).contextLimit;
+	} catch {
+		return undefined;
+	}
 };
 // In-place-mutated maps/objects (never reassigned) may alias the ctx fields, so existing read
 // sites keep reading the same live objects. The reassigned fields (settings, schedules,
@@ -1630,6 +1640,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		leaveChat(previousJoined, socket);
 		joined = String(conv.id);
 		watchConversations.set(joined, conv);
+		liveConversations.set(Number(conv.id), conv);
 		let members = chatSockets.get(joined);
 		if (members === undefined) chatSockets.set(joined, (members = new Set()));
 		members.add(socket);
