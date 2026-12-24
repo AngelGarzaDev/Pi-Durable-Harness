@@ -1,0 +1,67 @@
+{
+	# No admin API: nothing inside the shared namespace (agent tools included)
+	# may reprogram the front door.
+	admin off
+
+	servers {
+		# HTTP/3 off: the stack publishes 443/tcp only.
+		protocols h1 h2
+	}
+}
+
+# Your domain: automatic HTTPS, then straight to Pi Roam over loopback
+# (Caddy shares Pi Roam's network namespace — see compose.yaml). Pi Roam
+# admits this host name once it is added under Settings → Public address;
+# until then Pi Roam itself refuses it, on purpose. Use the local ladder
+# below for the very first sign-in. Caddy passes the browser's Host through
+# and handles WebSocket upgrades (/chord) by default.
+{$PI_ROAM_DOMAIN} {
+	encode zstd gzip
+
+	reverse_proxy 127.0.0.1:{$PI_ROAM_PORT:8799}
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	}
+
+	# No access log: request paths can carry one-time sign-in/invite links.
+	# Errors still go to stdout (docker logs).
+	log {
+		output discard
+	}
+}
+
+# Local ladder — first sign-in and emergency local access only.
+#
+# Listens on 8797 inside the container (a different port from Pi Roam's own:
+# two listeners cannot share one, even on different addresses). Published on
+# the host as 127.0.0.1:<PI_ROAM_PORT> (see compose.yaml), so only
+# programs and browsers on this machine itself can reach it — or you, over an
+# SSH tunnel. It forwards to Pi Roam over loopback as a plain localhost
+# request, which Pi Roam admits before any domain is added. Sign-in tokens
+# are still required for everything; this changes who is *admitted*, not who
+# is *signed in*.
+#
+# Two header details make the ladder lawful: Host is rewritten to the exact
+# loopback address Pi Roam listens on, and Caddy's X-Forwarded-* headers are
+# removed, because a forwarded localhost request would otherwise be refused
+# (only verified relays may forward). Removing them is safe here: this
+# listener exists only on the host's loopback and its whole job is to look
+# like a local request to the machine's own Pi.
+:8797 {
+	reverse_proxy 127.0.0.1:{$PI_ROAM_PORT:8799} {
+		header_up Host 127.0.0.1:{$PI_ROAM_PORT:8799}
+		header_up -X-Forwarded-For
+		header_up -X-Forwarded-Host
+		header_up -X-Forwarded-Proto
+		header_up -X-Forwarded-Port
+		header_up -X-Forwarded-*
+		header_up -Forwarded
+		header_up -X-Real-IP
+	}
+
+	log {
+		output discard
+	}
+}

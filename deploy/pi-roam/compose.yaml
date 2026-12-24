@@ -1,0 +1,134 @@
+# Pi Roam — production stack (Pi Roam 1.11.0).
+#
+# Why the shape is unusual: Pi Roam 1.11.0 listens on 127.0.0.1 only — it has
+# no option to listen wider. So Caddy shares Pi Roam's network namespace
+# (`network_mode: service:pi-roam`) and proxies to it over loopback. The host
+# ports below are therefore declared here, on pi-roam: they are NAT rules
+# into the shared namespace, and Caddy is the only process listening on them.
+# Pi Roam has no reachable port of its own from anywhere except Caddy and
+# the localhost ladder — anyone who could dial Pi Roam directly would skip
+# the proxy's admission rules, so the stack gives them no way to.
+#
+# Before the first start: set PI_ROAM_DOMAIN in .env (see README.md).
+name: pi-roam
+
+services:
+  pi-roam:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # Exact release, overridable in .env for upgrades/rollbacks.
+        PI_ROAM_VERSION: ${PI_ROAM_VERSION:-1.11.0}
+    image: pi-roam:${PI_ROAM_VERSION:-1.11.0}
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-UTC}
+      # Pi Roam's listen port inside the container. The ladder (below) and
+      # Caddy use the same number; change it only if 8799 is taken on the
+      # host, and change it in .env alone — everything derives from it.
+      PI_ROAM_PORT: ${PI_ROAM_PORT:-8799}
+    ports:
+      # Caddy: certificate checks + HTTP→HTTPS redirect.
+      - "80:80/tcp"
+      # Caddy: HTTPS for your domain (HTTP/3 disabled in the Caddyfile).
+      - "443:443/tcp"
+      # Local ladder: first sign-in / emergency local access. Bound to the
+      # host's loopback only — never reachable from the network. The host
+      # port deliberately matches Pi Roam's internal port (Pi Roam checks
+      # the browser's Host/Origin port); inside the container the ladder
+      # itself listens on 8797, which must differ from Pi Roam's port.
+      - "127.0.0.1:${PI_ROAM_PORT:-8799}:8797/tcp"
+    volumes:
+      # All Pi Roam data, vault keys included (see Dockerfile). Named volume:
+      # created with the right ownership on first start, no host folders needed.
+      - pi_roam_data:/data
+    tmpfs:
+      # Writable scratch for session tools; the root filesystem stays read-only.
+      # Bounded so a runaway session cannot fill memory with one huge temp file.
+      - /tmp:size=1g
+    read_only: true
+    user: "1000:1000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    healthcheck:
+      # Inside the container this is a loopback request, which Pi Roam admits.
+      # Any HTTP answer means the server is listening; 503 means still starting.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:${PI_ROAM_PORT:-8799}/').then(r=>process.exit(r.status<503?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      # First start builds the built-in plugins; give it room before judging.
+      start_period: 240s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - edge
+
+  caddy:
+    # Pinned by version and digest (update both together). The image runs
+    # Caddy as its default user; cap_drop/no-new-privileges/read_only below
+    # are the compensations, and the shared namespace holds only this stack.
+    image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    restart: unless-stopped
+    # Shares Pi Roam's network namespace: Caddy reaches Pi Roam at
+    # 127.0.0.1, and the ports published on pi-roam above land here.
+    # (Ports/networks keys on this service would be ignored in this mode.)
+    network_mode: service:pi-roam
+    environment:
+      TZ: ${TZ:-UTC}
+      PI_ROAM_DOMAIN: ${PI_ROAM_DOMAIN:?Set PI_ROAM_DOMAIN in .env first — see README.md}
+      PI_ROAM_PORT: ${PI_ROAM_PORT:-8799}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    tmpfs:
+      - /tmp:size=256m
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    # Started (not healthy-gated): Caddy can issue certificates before Pi
+    # Roam finishes its first plugin build, and answers 502 until it does.
+    # A healthy gate would strand Caddy forever if Pi Roam's first start
+    # outran the health window.
+    depends_on:
+      pi-roam:
+        condition: service_started
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+# Explicit names so backups and Docker UIs show stable names regardless of
+# the checkout folder's project prefix.
+volumes:
+  pi_roam_data:
+    name: pi_roam_data
+  caddy_data:
+    name: pi_roam_caddy_data
+  caddy_config:
+    name: pi_roam_caddy_config
+
+networks:
+  # The shared namespace sits on this bridge (egress for ACME, model
+  # providers, plugin installs). Nothing is published from it except the
+  # pi-roam ports above: 80/443 to Caddy, loopback-only ladder to Caddy.
+  # Keep this network stack-private: the ladder listener answers on the
+  # container's bridge address too, so never join other services to it.
+  edge:
