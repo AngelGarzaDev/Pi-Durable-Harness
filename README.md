@@ -130,7 +130,7 @@ Browser-saved global settings in `DATA_DIR/settings.json` win over `ANTHROPIC_MO
 | `PDW_PROJECT` | `pi-durable-web` | Compose project name; also prefixes the volume names (`<project>_app-data`, `<project>_workspace`). |
 | `PDW_SECRETS_DIR` | `./secrets` | Directory compose reads the five secret files from. |
 | `PDW_SECCOMP` | `deploy/seccomp-runner.json` | Seccomp profile for the runner containers (a host file from the checkout — see [Updating](#if-bash-says-the-bubblewrap-sandbox-is-unavailable)); `unconfined` is the documented fallback. |
-| `EGRESS_ALLOW_CIDRS` | empty | Extra CIDRs the egress proxy may reach (still ports 80/443, still public-address rules otherwise). |
+| `EGRESS_ALLOW_CIDRS` | empty | Extra CIDRs the egress proxy may reach (still ports 80/443, still public-address rules otherwise). Boot default only: once ranges are saved in Settings → General (**LAN ranges**), the saved value replaces it (a saved empty value means public addresses only), and the folder **Internet** switch still gates whether sandboxed commands and the browser may use the proxy at all. |
 | `COMPOSE_PROFILES` | empty | Profiles to always enable, e.g. `browser,https`. Handy because `scripts/update.sh` passes no `--profile` flag. |
 
 **Profiles.** The browser service needs `--profile browser` (the quick start above). Two more are
@@ -194,7 +194,13 @@ not re-read secrets. `scripts/preflight.sh` checks the secret files before you s
 ## Updating
 
 Chats, settings and keys are in `app-data`; workspace files in `workspace` — updating rebuilds the
-containers and keeps both volumes, and secret files are not changed. Before you update, read
+containers and keeps both volumes, and secret files are not changed. The stack also has an
+`egress-allow` volume holding the LAN ranges saved in Settings → General (see
+[Configuration](#configuration)): `docker compose up` creates it automatically the first time an
+updated stack starts — no host step, env var or secret file to add — and it needs no separate
+backup, because the same ranges are saved in the `app-data` settings and the app rewrites them on
+every start. Your existing `EGRESS_ALLOW_CIDRS` env value keeps working as the boot default until
+you save ranges in Settings. Before you update, read
 [docs/UPGRADING.md](docs/UPGRADING.md) for any steps the new version needs.
 
 **Step 1 — back up both volumes.** The volume names carry the compose project prefix, so derive
@@ -251,7 +257,10 @@ denied, build locally as above.
 Open a folder chat and run a trivial bash command (e.g. `echo ok`) and create or read a file. If you
 get "Could not create that folder on the runner" or "bash is unavailable: the sandbox (bwrap) is not
 available in the runner", the runner's bubblewrap startup probe failed — see below. Check the
-running commit with `git log --oneline -1`.
+running commit with `git log --oneline -1`. If you use LAN ranges, open Settings → General and
+confirm the **LAN ranges** field still shows them (with an env-only setup, confirm
+`EGRESS_ALLOW_CIDRS` is still set in your env file; once ranges are saved in Settings, the saved
+value wins over the env default).
 
 ### Updating by hand with the short updater
 
@@ -290,7 +299,7 @@ runner stays non-root, cap_drop ALL, no-new-privileges). Full story:
 - **Sandboxed work:** shell, read/write/edit and a real Chromium browser in containers with no model
   credentials. Each folder confines its chats (bubblewrap sandbox); a **Scope** switch widens one
   folder to the whole workspace, an **Internet** switch controls sandboxed network access (public
-  ports 80/443 only, via the egress proxy). Chats without a folder get a real `chat-<id>` folder
+  ports 80/443 only, via the egress proxy, plus any LAN ranges set in Settings → General). Chats without a folder get a real `chat-<id>` folder
   under **Unfiled**.
 - **Any provider, per chat:** Anthropic, OpenAI and Meta models (incl. Muse), chosen per chat, with
   context limit, **thinking level**, turn limit and optional **answer review** (the chat's own model,
@@ -330,6 +339,11 @@ folders older than 24 hours are swept. An existing name is saved with a suffix s
 `-3` (existing files are never overwritten or merged), and leading dots are removed from names
 (`.github` is saved as `github`). A chat with no folder uploads into its Unfiled `chat-<id>` folder.
 
+A folder's **⋯** menu also has **Browse files**, which opens that folder's directory in a side
+panel: click a subfolder to go into it, a file to download it, and **Upload files** to upload into
+the folder you're viewing. Hidden dotfiles are not shown, and symlinks are listed but cannot be
+followed or downloaded.
+
 ### Voice
 
 Voice is optional: prompts can be dictated (speech-to-text) and replies read aloud (text-to-speech)
@@ -359,7 +373,7 @@ Caddy (https profile) ─────┘ (TLS, ports 80/443) └─ private net 
 | `app` | `src/`, `public/` | Web UI, sign-in, model calls, chat storage, Home Assistant API. Holds the Anthropic key, app/runner/master tokens, SSH key and host pins. |
 | `runner` | `runner/` | Shell/file tools in `/workspace`, REA, sandboxing, stdio MCP servers. Runner/browser tokens only — no API keys. |
 | `runner-android` | `Dockerfile` (target `runner-android`) | Same runner plus JDK, Android SDK, REA and adb-mcp. Profile-gated (`--profile android`); opt-in. |
-| `egress` | `egress/` | Filtered proxy: public addresses on 80/443 only (plus `EGRESS_ALLOW_CIDRS`). No credentials, no workspace. |
+| `egress` | `egress/` | Filtered proxy: public addresses on 80/443 only, plus any LAN CIDRs from `EGRESS_ALLOW_CIDRS` or saved in Settings → General (**LAN ranges**; shared with the app through the read-only `egress-allow` file volume and re-read every couple of seconds). No credentials, no workspace. |
 | `browser` | `browser/`, `runner/browser.ts` | Chromium via agent-browser, one session per chat. Browser token only; no workspace. |
 | `caddy` | `deploy/Caddyfile` | Optional HTTPS terminator (profile `https`): TLS for `PDW_DOMAIN`, reverse-proxies the app. No app secrets. |
 
@@ -369,7 +383,8 @@ profile additionally publishes Caddy's 80/443. The three networks are `edge` (th
 app → model APIs and web/MCP HTTP, and Caddy), `tools` (internal: app ↔ runner only) and `private`
 (internal: runner ↔ browser ↔ egress only). Sandboxed bash has no network unless the folder's
 **Internet** switch is on, and then only to public addresses on ports 80/443 through the egress
-container's filtered proxy. There are no compose overlay files for LAN/internet access anymore:
+container's filtered proxy (plus any LAN ranges from `EGRESS_ALLOW_CIDRS` or Settings → General,
+still on ports 80/443 only). There are no compose overlay files for LAN/internet access anymore:
 egress is the only path out for sandboxed commands and the browser.
 
 The runner refuses any path resolving outside `/workspace` (including via symlinks); every chat's
