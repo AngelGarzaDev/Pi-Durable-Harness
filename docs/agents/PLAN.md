@@ -2,6 +2,10 @@
 
 Finished Nov-Dec 2026 sections and done cards are archived read-only in docs/agents/archive/PLAN-2026-11-and-12.md.
 
+## (found while working) STEER-OUTLINE: remove dashed outline from steered transcript boxes [~] agent_b agent/b-steer-outline
+
+Owner report 2026-12-24, verbatim: "When I do a steer the box appears with a an outline. The outline is made of broken/checkered lines. It's not consistent with the rest of the theme. Remove that outline." Build: remove the `.entry > .kind-steer` outline rule in `public/app.css` (line598 at investigation: `outline: 1px dashed var(--k-steer); outline-offset: 2px;`) — the broken/checkered dashed outline. Keep the inner solid body border (:465) and fold dashed styles (:436/:439) untouched. Update `tests/kind-tags.test.ts:90` pin from asserting the outline exists to asserting its absence. Acceptance: targeted kind-tags+align-fix green; full gate vs 23/39; independent reviewer; PR + pinned CI green + merge + closeout tick.
+
 ## TTS-MODEL-PROBE — probe available TTS models into a dropdown (owner 2026-12-24) [x] agent_c agent/c-tts-model-probe — MERGED PR #681 (merge bdb2bbd7e2dba05b355bfdb99112e77bf4010baa, pinned 7d30cfb86bbf4d10c56cc6de87de5251ac348c02, CI test+compose-config success; claim released 51e62e6f400364cd620ec395e4eb1af43c0575a0 on origin/agent/shared-claims)
 
 **TTS-MODEL-PROBE.** Depends: nothing (builds on TTS-VOICE-CLONE merged PR #662). Owner request: in Settings, the Text-to-speech model field should probe the configured TTS server for available models and list them as a dropdown menu.
