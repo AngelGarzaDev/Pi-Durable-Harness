@@ -4,7 +4,7 @@ Finished Nov-Dec 2026 sections and done cards are archived read-only in docs/age
 
 
 
-## EVERYTHING-OPEN — all boxes expanded by default in Everything view, and working detail always shows the current action (owner 2026-12-24) [~] agent_b agent/b-everything-open
+## EVERYTHING-OPEN — all boxes expanded by default in Everything view, and working detail always shows the current action (owner 2026-12-24) [x] agent_b agent/b-everything-open — MERGED PR #646 (merge 69ab368e1be8f216b1acacc2ceecd806b23b7703, pinned f68a1442202b5641e3829dc0a2972abbd02eddb1, CI test+compose-config success); claim released b4f7e00871250014963bb788556bf55b40c353f0
 
 Owner ask verbatim (2026-12-24): "In the Everything view, let's display all boxes expanded by default. Also, can we give the user more insight into the current action? Currently it shows working... but I would like to see what exactly it's doing. This allows me to monitor less capable models to ensure they are not doing something stupid."
 
