@@ -11,7 +11,7 @@ import type { AppContext, AppRuntime, OpenedAppContext } from "./app-context.js"
 import { clampMaxContinues } from "./agent/keep-going.js";
 import { latestTurnLimitCheck } from "./agent/turn-limit.js";
 import { MAX_API_BODY, completionBody, errorBody, latestAnswer, modelList, parseChatRequest } from "./integrations/openai-api.js";
-import { failureNotice } from "./chats/notice.js";
+import { failureNotice, modelErrorEntryCommand } from "./chats/notice.js";
 import { workingLabel, workingToolDetail } from "./agent/working.js";
 import { livePartial } from "./agent/live-partial.js";
 import { chatStats, type StatsEntry } from "./chats/chat-stats.js";
@@ -792,7 +792,19 @@ workingTracker = new WorkingTracker(
 		const payload = JSON.stringify(message);
 		for (const client of wss.clients) if (client.readyState === client.OPEN) client.send(payload);
 	},
-	{ onIdle: (id) => stampActivity(id) },
+	{
+		onIdle: (id) => stampActivity(id),
+		// VF1: persist each new model_error as a durable transcript entry (tracker dedupes by taskId;
+		// seeding never fires). Best-effort: a failed write logs and never breaks tracking.
+		onFailure: (id, failure) => {
+			void (async () => {
+				const conv = await harness.conversation(id as unknown as ConversationId, context);
+				if (!conv) { console.error("model-error entry write skipped: no conversation for chat " + id); return; }
+				const settled = await (await conv.submit(modelErrorEntryCommand(failure), context)).wait(context);
+				if (settled.status !== "done") console.error(`model-error entry was not recorded for chat ${id} (${settled.reason})`);
+			})().catch((error) => console.error("model-error entry write failed:", error));
+		},
+	},
 );
 
 // Visible-id key of the last workingTracker.refresh() this server issued, plus the id set

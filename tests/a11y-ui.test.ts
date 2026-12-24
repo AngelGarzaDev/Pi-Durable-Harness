@@ -100,6 +100,9 @@ test("PR8-3 (b) the toast pill is aria-hidden and the polite/alert sr-only twins
 	const alert = tagById("toastalert");
 	assert.ok(alert.includes('class="sr-only"') && alert.includes('role="alert"'), "#toastalert is the sr-only alert twin");
 	assert.ok(js.includes('createToastView(document.getElementById("toast"), undefined, { politeEl: document.getElementById("toastpolite"), alertEl: document.getElementById("toastalert") })'), "app.js wires both announcers into the toast view");
+	assert.ok(js.includes("a stale sticky error toast does not follow"), "VF1 review: opening a chat hides a stale sticky error toast");
+	assert.ok(js.includes("clears a stale sticky error toast"), "VF1 review: a new run or send hides a stale sticky error toast");
+	assert.ok(js.split("toastView.hide()").length - 1 >= 3, "VF1 review: sticky toast dismissal is wired into chat-open, send and working flips");
 });
 
 test("PR8-3 (c) the folder menu is keyboard navigable from a single creation-site keydown listener", () => {

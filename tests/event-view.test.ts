@@ -17,7 +17,8 @@ test("pillLabel maps known kinds and never returns its input", () => {
 	assert.equal(pillLabel("bc.unfold"), "History unfolded");
 	assert.equal(pillLabel("pi.something-else"), "System event");
 	assert.equal(pillLabel("constructor"), "System event");
-	for (const kind of ["pi.compaction", "answer-review", "keep-going-stop", "turn-limit-check", "bc.fold", "bc.unfold", "pi.something-else", "totally.unknown"]) {
+	assert.equal(pillLabel("model-error"), "Model error");
+	for (const kind of ["pi.compaction", "answer-review", "keep-going-stop", "turn-limit-check", "bc.fold", "bc.unfold", "pi.something-else", "totally.unknown", "model-error"]) {
 		assert.notEqual(pillLabel(kind), kind);
 	}
 });
@@ -108,6 +109,11 @@ test("foldBandText names the range, count, and folded tokens when present", () =
 	assert.deepEqual(foldBandText({ kind: "pi.compaction", data: { summary: "s" } }), { head: "History folded", meta: "" });
 });;
 
+test("a model-error pill is a fail pill carrying detail, falling back to reason (VF1)", () => {
+	assert.deepEqual(pillFor({ kind: "model-error", data: { reason: "model_error", detail: "ctx exceeded", taskId: "t1" } }), { tone: "fail", kind: "event", text: "Model error", detail: "ctx exceeded" });
+	assert.deepEqual(pillFor({ kind: "model-error", data: { reason: "model_error" } }), { tone: "fail", kind: "event", text: "Model error", detail: "model_error" });
+	assert.deepEqual(pillFor({ kind: "model-error", data: {} }), { tone: "fail", kind: "event", text: "Model error", detail: null });
+});
 test("WA-5: fold bands and error tags are wired in the builder and CSS (statics)", () => {
 	const root = join(import.meta.dirname, "..");
 	const js = readFileSync(join(root, "public", "app.js"), "utf8");

@@ -439,7 +439,8 @@ function showNotice(text, kind = "transient", conversationId) {
 	el.textContent = text;
 	el.title = "Click to dismiss";
 	el.hidden = false;
-	appState.noticeTimer = setTimeout(() => {
+	const noticeMs = messageDuration(kind);
+	appState.noticeTimer = Number.isFinite(noticeMs) ? setTimeout(() => {
 		if (appState.shownNoticeKey === key) {
 			if (kind === "failure") dismissedNoticeKeys.add(key);
 			appState.shownNoticeKey = null;
@@ -450,7 +451,7 @@ function showNotice(text, kind = "transient", conversationId) {
 			el.title = "";
 			el.hidden = true;
 		}
-	}, messageDuration(kind));
+	}, noticeMs) : null;
 }
 function dismissNotice() {
 	if (!appState.shownNoticeKey) return;
@@ -1180,8 +1181,9 @@ function renderRun(items) {
 }
 
 // WA-7 show filter: mode per chat (localStorage, guarded in show-filter.js), applied as a
-// class on #transcript; CSS hides kinds, so switching never re-renders and the scrollHeight-
-// based follow-to-bottom logic is unaffected.
+// class on #transcript; CSS hides kinds so switching never re-renders, but hiding rows can
+// clamp scrollTop — refollowAfterLayout re-measures follow after paint so that clamp is not
+// misread as scrolling up (VF2).
 let showFilterChatId = null; // showFilterMode itself lives above renderToolRow (TDZ hardening, LOW-4)
 function paintShowFilter() {
 	out.classList.remove("show-everything", "show-conversation", "show-problems");
@@ -1197,6 +1199,7 @@ function setShowFilter(mode) {
 	showFilterMode = normalizeShowMode(mode);
 	if (showFilterChatId !== null && showFilterChatId !== undefined) writeShowMode(localStorage, showFilterChatId, showFilterMode);
 	paintShowFilter();
+	refollowAfterLayout();
 	updateJumpHere();
 }
 for (const btn of document.querySelectorAll("#showfilter [data-show]")) btn.addEventListener("click", () => setShowFilter(btn.getAttribute("data-show")));
@@ -2622,6 +2625,7 @@ function onOpenMessage(msg) {
 	if (appState.unreadById[String(appState.openId)]) { delete appState.unreadById[String(appState.openId)]; saveUnread(); } // opening clears its unread dot (UNREAD1)
 	if (!appState.restorePending) saveLastChat(appState.openId); // remember as the last open chat (see restorePending above)
 	appState.follow = true; // a newly opened chat starts at its newest message
+	toastView.hide(); // VF1 review: a stale sticky error toast does not follow the user into another chat
 	appState.autoRead = { baseline: undefined };
 	exitConversation(); // opening a (possibly different) chat ends any voice conversation
 	// Opening a chat in a collapsed folder shows that folder, so the open chat is never hidden.
@@ -2672,6 +2676,7 @@ function onChatsWorkingMessage(msg) {
 	noteWorkingMap(msg.working ?? {});
 	noteFailedMap(msg.failed ?? {});
 	noteAttentionMap(msg.attention ?? {});
+	if (Object.keys(msg.working ?? {}).length) toastView.hide(); // VF1 review: a new run (typed or spoken retry) clears a stale sticky error toast
 	if (appState.lastChats.length) renderChats();
 }
 function onVoiceMessage(msg) {
@@ -2765,6 +2770,8 @@ function onResultErrorStt(msg) {
 	appState.ttsLate = false;
 	appState.retiredTtsGen = null;
 	setVoiceMsg(msg.type === "result" ? msg.error : msg.message);
+	const errText = msg.type === "result" ? msg.error : msg.message;
+	if (errText) toast(errText, "error"); // VF1: sticky error toast survives the phase overwrite of #audiomsg
 	if (appState.convoOn) exitConversation();
 }
 function onResultErrorTts(msg) {
@@ -2775,6 +2782,8 @@ function onResultErrorTts(msg) {
 	appState.pendingSpeechTag = "";
 	appState.ttsLate = false;
 	setVoiceMsg(msg.type === "result" ? msg.error : msg.message);
+	const errText = msg.type === "result" ? msg.error : msg.message;
+	if (errText) toast(errText, "error"); // VF1: sticky error toast survives the phase overwrite of #audiomsg
 	if (appState.convoOn) exitConversation();
 }
 function onResultErrorLate(msg) {
@@ -2992,6 +3001,7 @@ const send = (whenBusy) => {
 	input.value = "";
 	growInput();
 	appState.follow = true; // sending is a clear sign the person wants to see the answer
+	toastView.hide(); // VF1 review: sending again clears a stale sticky error toast
 };
 document.getElementById("f").onsubmit = (e) => {
 	e.preventDefault();

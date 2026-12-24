@@ -61,6 +61,7 @@ test("app.js defers refollowAfterLayout to rAF and wires resize + capture toggle
 	assert.match(app, /function refollowAfterLayout\(\) \{[\s\S]*?requestAnimationFrame\(\(\) => \{ appState\.follow = followAfterResize/, "the follow re-measure runs after paint, not at capture time");
 	assert.match(app, /window\.addEventListener\("resize", refollowAfterLayout\);/);
 	assert.match(app, /out\.addEventListener\("toggle", refollowAfterLayout, true\);/);
+	assert.match(app, /function setShowFilter[\s\S]*?paintShowFilter\(\);\s*refollowAfterLayout\(\);/, "VF2: switching the conversation filter re-measures follow after the paint");
 });
 
 // PLAN LE2: load-earlier paging helpers.
