@@ -1,10 +1,10 @@
 # Bug: A restart drops AGENTS.md from a chat on the first settings re-apply
 
-- **Status:** fixed 2026-12-24 on branch agent/b-rules-restart — verified by tests/folder-rules.test.ts (10 new tests), targeted suites 51/51, and full npm test 2440 = 2382 pass / 22 fail / 36 skipped exact baseline; PR number recorded at closeout
+- **Status:** fixed 2026-12-24 — merged in PR #663 (merge 29515c2d8ed0fb406e1a5a2aab9d94d2f59a5ab1, pinned head e1e149643ed7d1de52e3c8d04564e91c3e7e0614; CI test+compose-config success). Verified by tests/folder-rules.test.ts (10 new tests), targeted suites 51/51, and full npm test 2440 = 2382 pass / 22 fail / 36 skipped exact baseline.
 - **Reported:** 2026-12-24 by agent_b (CACHE card RULES-RESTART checked at main 69ab368e on 2026-12-23, docs/agents/cards/CACHE.md)
 - **Severity:** medium — after a restart, the first settings save or MCP reconnect in an unread folder rewrites working chats without their AGENTS.md rules until the next typed message; behavior silently wrong, no data loss.
 - **Area:** src/folders/folder-rules.ts (FolderRules); src/server.ts (effectiveInstructions, applyChat, applyToAll/applyFolder, startup applyChat(root)); src/agent/harness.ts (applySettings, openHarness resume)
-- **Fixed in:** branch agent/b-rules-restart
+- **Fixed in:** PR #663 (merge 29515c2d8ed0fb406e1a5a2aab9d94d2f59a5ab1)
 
 ## Symptom
 
@@ -41,4 +41,4 @@ FolderRules is in-memory and empty after a start; applyChat read it via effectiv
 
 ## Resolution
 
-- 2026-12-24 — fixed on branch agent/b-rules-restart (merged PR number recorded here at closeout). Independent reviewer verdict APPROVE-WITH-NOTES (recorded first in docs/agents/NOTES.md, 2026-12-24). Lead fixes: renameFolder clears stale target entries (unknown/known-empty source), ensure in-flight dedup (one read per folder per start under concurrency), stale bootstrap resume comments updated, duplicate SPOKEN_RULE test import removed, Cause typo capitalised. Remaining LOWs accepted as recorded in NOTES (legacy-write known marking deferred persistence only; keepInstructions collateral on brand-new chats is the card trade; prune/resume window pre-existing class narrowed). Full gate 2440 = 2382/22/36 exact baseline.
+- 2026-12-24 — merged in PR #663 (merge 29515c2d8ed0fb406e1a5a2aab9d94d2f59a5ab1, pinned head e1e149643ed7d1de52e3c8d04564e91c3e7e0614, CI test+compose-config success; merge and pinned head verified ancestors of origin/main). Independent reviewer verdict APPROVE-WITH-NOTES (recorded first in docs/agents/NOTES.md, 2026-12-24). Lead fixes: renameFolder clears stale target entries (unknown/known-empty source), ensure in-flight dedup (one read per folder per start under concurrency), stale bootstrap resume comments updated, duplicate SPOKEN_RULE test import removed, Cause typo capitalised. Remaining LOWs accepted as recorded in NOTES (legacy-write known marking deferred persistence only; keepInstructions collateral on brand-new chats is the card trade; prune/resume window pre-existing class narrowed). Full gate 2440 = 2382/22/36 exact baseline.
